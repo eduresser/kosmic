@@ -41,6 +41,10 @@ public:
     // mismatch fails silently. Empty or unparsable means nothing selected.
     Q_SCRIPTABLE void SetSelection(const QString &rect);
 
+    // Starts a pointer move of the window with that internalId from where the cursor is, as a titlebar press
+    // does; a script only has slotWindowMove, which warps the cursor to the window's centre first.
+    Q_SCRIPTABLE void StartMove(const QString &internalId);
+
 private:
     void loadConfig();
     void onWindowAdded(Window *window);

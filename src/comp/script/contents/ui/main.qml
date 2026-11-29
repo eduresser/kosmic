@@ -102,7 +102,23 @@ Item {
         if (!o) return null;
         o.tabActivated.connect(function (id, i) { try { Kosmic.tabActivate(id, i); } catch (e) { root.dbg("tab activate: " + e); } });
         o.tabClosed.connect(function (id, i) { try { Kosmic.tabClose(id, i); } catch (e) { root.dbg("tab close: " + e); } });
+        o.tabDraggedOut.connect(function (id, i) { try { Kosmic.tabDragOut(id, i); } catch (e) { root.dbg("tab drag: " + e); } });
+        o.stackDragged.connect(function (id) { try { Kosmic.barDrag(id); } catch (e) { root.dbg("bar drag: " + e); } });
         return o;
+    }
+
+    // In-process, as the selection call (outline.cpp StartMove); without the plugin KWin's own Move action stands in.
+    DBusCall {
+        id: moveCall
+        service: "org.kde.KWin"
+        path: "/kosmic/Selection"
+        dbusInterface: "io.github.eduresser.kosmic.Selection"
+        method: "StartMove"
+        onFailed: { try { Kosmic.moveFallback(); } catch (e) { root.dbg("move fallback: " + e); } }
+    }
+    function startMove(id) {
+        moveCall.arguments = [id];
+        moveCall.call();
     }
 
     property bool osdEnabled: root.cfgBool("StackOsd", "false")

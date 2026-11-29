@@ -729,6 +729,38 @@ export function tabClose(id, i) {
     if (w) { try { w.closeWindow(); } catch (e) { log("close: " + e); } }
 }
 
+// A tab dragged off the bar leaves its stack (upstream PotentialTabDragStart + leave); a press on either
+// end of the bar carries the stack whole (DragStart).
+let tearOff = null, moving = null;
+export function tabDragOut(id, i) {
+    const s = stacksUi.get(id);
+    const ref = s && s.data.windows[i];
+    const w = ref && winOf(ref);
+    if (!w) return;
+    tearOff = { ref, at: Date.now() };
+    startMove(w);
+}
+export function barDrag(id) {
+    const s = stacksUi.get(id);
+    const w = s && winOf(s.data.ref);
+    if (w) startMove(w);
+}
+function startMove(w) {
+    moving = w;
+    try { if (ui && ui.startMove) { ui.startMove(String(w.internalId)); return; } } catch (e) { log("start move: " + e); }
+    moveFallback();
+}
+// Without the outline plugin: KWin's own Move action, which first warps the cursor to the window's centre.
+export function moveFallback() {
+    const w = moving;
+    moving = null;
+    if (!w) return;
+    try {
+        if (ws.activeWindow !== w) ws.activeWindow = w;
+        ws.slotWindowMove();
+    } catch (e) { log("move fallback: " + e); }
+}
+
 function toggleStack() {
     const w = ws.activeWindow;
     if (!w || !attached(w)) return;
@@ -1400,6 +1432,18 @@ function startDrag(w) {
     const n = nodeHolding(sp.tiling, ref);
     if (!n) return;
     const d = n.data;
+    const torn = tearOff && tearOff.ref === ref && Date.now() - tearOff.at < 2000;
+    tearOff = null;
+    if (torn && d.windows.length > 1) {
+        removeMember(d, ref, true);
+        raise(w);
+        setStacked(ref, false);
+        grab.data = C.newMapped(ref, C.copyGeo(d.geo));
+        grab.zone = null;
+        freeze(sp);
+        layout(grab.key);
+        return;
+    }
     // A stack travels whole, as upstream's Super+drag; the members behind the dragged one would be left
     // standing in the old slot, so they are hidden until the drop.
     for (const m of d.windows) {
@@ -1622,6 +1666,7 @@ function moveSeam(n, edge, delta) {
 
 function grabStarted(w) {
     if (grab && grab.w === w) return;
+    moving = null;
     // A grab in flight for another window is finished, not overwritten; both drag ends arrive on two
     // signals and can interleave.
     if (grab) { try { grabFinished(grab.w); } catch (e) { log("grab handover: " + e); } }

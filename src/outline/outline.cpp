@@ -1,5 +1,8 @@
 #include "outline.h"
 
+#include "kwin/input.h"
+#include "kwin/options.h"
+#include "kwin/pointer_input.h"
 #include "kwin/scene/outlinedborderitem.h"
 #include "kwin/scene/windowitem.h"
 #include "kwin/window.h"
@@ -12,6 +15,7 @@
 #include <QDBusConnection>
 #include <QDebug>
 #include <QStringList>
+#include <QUuid>
 
 namespace KWin
 {
@@ -106,6 +110,19 @@ Outline::~Outline()
     // Unregister first: a reload (how the applet applies a thickness) would find the path taken and go deaf.
     QDBusConnection::sessionBus().unregisterObject(s_dbusPath);
     detach();
+}
+
+void Outline::StartMove(const QString &internalId)
+{
+    Workspace *ws = workspace();
+    if (!ws || !input() || !input()->pointer()) {
+        return;
+    }
+    Window *window = ws->findWindow(QUuid::fromString(internalId));
+    if (!window || window->isInteractiveMove() || window->isInteractiveResize()) {
+        return;
+    }
+    window->performMousePressCommand(Options::MouseUnrestrictedMove, input()->pointer()->pos());
 }
 
 void Outline::SetSelection(const QString &rect)
