@@ -523,7 +523,7 @@ export function moveCurrentNode(root, focused, dir) {
     return { result: MOVE_FURTHER, root: newRoot };
 }
 
-// Resolved on the live layout, not upstream's geometries_for_groupview (the COSMIC overview,
+// Resolved on the layout frozen when the drag began, not upstream's geometries_for_groupview (the COSMIC overview,
 // which KOSMIC does not have).
 
 export const MOUSE_ANIMATION_DELAY = 150;
@@ -649,7 +649,22 @@ export function zoneAt(root, p, held) {
     const target = isGroup(n.data)
         ? n.children.find((c) => isMapped(c.data)) || n
         : n;
-    return windowZone(target, n.data.geo, p);
+    return windowZone(target, copyGeo(target.data.drawn || n.data.geo), p);
+}
+
+// A detached copy for measuring zones; `live` points back at the node it was taken from. `drawn` gives a
+// window's rect on screen when it overflows its slot, which is what the pointer aims at.
+export function freezeTree(root, drawn) {
+    const copy = (n, parent) => {
+        const data = Object.assign({}, n.data);
+        data.geo = copyGeo(n.data.geo);
+        if (drawn && isMapped(n.data)) data.drawn = drawn(n);
+        if (n.data.sizes) data.sizes = n.data.sizes.slice();
+        const s = { data, parent, children: [], live: n };
+        s.children = n.children.map((c) => copy(c, s));
+        return s;
+    };
+    return root ? copy(root, null) : null;
 }
 
 export function dropWindow(root, incoming, zone, outputSize) {

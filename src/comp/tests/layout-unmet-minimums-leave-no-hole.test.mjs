@@ -63,6 +63,41 @@ for (const [name, mins] of cases) {
   settle();
 }
 
+// A stack takes the largest minimum of its members on each axis; closing either member in a tight layout
+// leaves no hole, nothing off screen, and the survivor at or above its own minimum.
+for (const first of ['wide', 'narrow']) {
+  const other = open('other', { w: 500, h: 400 });
+  const wide = open('wide', { w: 1100, h: 700 });
+  const narrow = open('narrow', { w: 400, h: 300 });
+  const third = open('third', { w: 500, h: 400 });
+  settle();
+  w.drop(narrow, wide._g.x + wide._g.width / 2, wide._g.y + wide._g.height / 2);
+  settle();
+  const name = 'stack of mixed minimums, closing ' + first;
+  const all = [other, wide, narrow, third];
+  console.log(name + ':', show(all));
+  assert.ok(narrow.noBorder && wide.noBorder, name + ': the two are stacked');
+  assert.ok(narrow._g.width >= 1100 && narrow._g.height >= 700, name + ': the stack holds its widest member: ' + show(narrow));
+  const bar = (x) => ({ x: x._g.x, y: x._g.y - 28, width: x._g.width, height: 28 });
+  const stackGaps = (x) => holes([], w.area, GAP, [...Object.values(w.wanted()), bar(x)]);
+  assert.ok(narrow._g.x === wide._g.x && narrow._g.width === wide._g.width && narrow._g.height === wide._g.height,
+    name + ': both members share one rect, so switching tabs moves nothing: ' + show([wide, narrow]));
+  assert.deepEqual(stackGaps(narrow), [], name + ': no hole before closing');
+  onScreen(all, name);
+  const gone = first === 'wide' ? wide : narrow;
+  const kept = gone === wide ? narrow : wide;
+  w.close(gone);
+  settle();
+  const left = all.filter((x) => x !== gone);
+  assert.deepEqual(stackGaps(kept), [], name + ': no hole, ' + show(left));
+  onScreen(left, name + ', after closing');
+  const m = kept.minSize;
+  assert.ok(kept._g.width >= m.width && kept._g.height >= m.height, name + ': ' + show(kept) + ' is below its own minimum');
+  assert.deepEqual(w.count(settle), [], name + ': must settle');
+  w.closeAll();
+  settle();
+}
+
 // A minimum only learned from overflow, and above the 75% cap on what is learned: the client still grows past
 // what the tiler asks, and is moved back inside once it stops.
 {

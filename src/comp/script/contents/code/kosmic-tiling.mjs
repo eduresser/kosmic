@@ -177,15 +177,15 @@ function record(n, g, area) {
     const r = toRect(g);
     if (!d.stacked) {
         const w = winOf(d.ref);
-        if (w) requested.set(d.ref, { w, r: fitMinimum(d.ref, w, r, area, 0) });
+        if (w) requested.set(d.ref, { w, r: fitMinimum(d.windows, r, area, 0) });
         return;
     }
-    const s = stackUi(d);
-    s.bar = { x: r.x, y: r.y, width: r.width, height: barH };
-    const under = { x: r.x, y: r.y + barH, width: r.width, height: r.height - barH };
+    // Every member gets one rect, sized for the largest, so switching tabs moves nothing.
+    const under = fitMinimum(d.windows, { x: r.x, y: r.y + barH, width: r.width, height: r.height - barH }, area, barH);
+    stackUi(d).bar = { x: under.x, y: under.y - barH, width: under.width, height: barH };
     for (const ref of d.windows) {
         const w = winOf(ref);
-        if (w) requested.set(ref, { w, r: fitMinimum(ref, w, under, area, barH) });
+        if (w) requested.set(ref, { w, r: clone(under) });
     }
 }
 
@@ -198,10 +198,16 @@ function shiftInside(pos, len, lo, hi) { return Math.max(lo, Math.min(pos, hi - 
 
 // A refused slot grows from its origin past the screen edge; asking for the minimum shifted inside overlaps
 // neighbours instead, and still covers the slot.
-function fitMinimum(ref, w, r, area, top) {
+function fitMinimum(refs, r, area, top) {
     if (!area) return r;
-    const k = minimums.get(ref), dm = declaredMin(w);
-    const mw = Math.max(k ? k.w : 0, dm.width), mh = Math.max(k ? k.h : 0, dm.height);
+    let mw = 0, mh = 0;
+    for (const ref of refs) {
+        const w = winOf(ref);
+        if (!w) continue;
+        const k = minimums.get(ref), dm = declaredMin(w);
+        mw = Math.max(mw, k ? k.w : 0, dm.width);
+        mh = Math.max(mh, k ? k.h : 0, dm.height);
+    }
     if (mw <= r.width && mh <= r.height) return r;
     const b = bounds(area, top);
     const out = clone(r);
@@ -300,15 +306,16 @@ function minAlong(n, o) {
     }
     // Below the floor a slot is unusable even when the client says it would accept less.
     let v = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
-    if (!C.isPlaceholder(d)) {
-        for (const ref of d.windows) {
+    const held = C.isPlaceholder(d) ? (grab && grab.dropNode === n ? grab.data : null) : d;
+    if (held) {
+        for (const ref of held.windows) {
             const w = winOf(ref);
             if (!w) continue;
             const k = minimums.get(ref), dm = declaredMin(w);
             v = Math.max(v, o === C.VERTICAL ? Math.max(k ? k.w : 0, dm.width) : Math.max(k ? k.h : 0, dm.height));
         }
     }
-    if (!C.isPlaceholder(d) && d.stacked && o === C.HORIZONTAL) v += barH;
+    if (held && held.stacked && o === C.HORIZONTAL) v += barH;
     const s = C.insets(n, GAP_INNER);
     return v + (o === C.VERTICAL ? s.l + s.r : s.t + s.b);
 }
@@ -720,6 +727,38 @@ export function tabClose(id, i) {
     const s = stacksUi.get(id);
     const w = s && winOf(s.data.windows[i]);
     if (w) { try { w.closeWindow(); } catch (e) { log("close: " + e); } }
+}
+
+// A tab dragged off the bar leaves its stack (upstream PotentialTabDragStart + leave); a press on the
+// bar's left end carries the stack whole (DragStart).
+let tearOff = null, moving = null;
+export function tabDragOut(id, i) {
+    const s = stacksUi.get(id);
+    const ref = s && s.data.windows[i];
+    const w = ref && winOf(ref);
+    if (!w) return;
+    tearOff = { ref, at: Date.now() };
+    startMove(w);
+}
+export function barDrag(id) {
+    const s = stacksUi.get(id);
+    const w = s && winOf(s.data.ref);
+    if (w) startMove(w);
+}
+function startMove(w) {
+    moving = w;
+    try { if (ui && ui.startMove) { ui.startMove(String(w.internalId)); return; } } catch (e) { log("start move: " + e); }
+    moveFallback();
+}
+// Without the outline plugin: KWin's own Move action, which first warps the cursor to the window's centre.
+export function moveFallback() {
+    const w = moving;
+    moving = null;
+    if (!w) return;
+    try {
+        if (ws.activeWindow !== w) ws.activeWindow = w;
+        ws.slotWindowMove();
+    } catch (e) { log("move fallback: " + e); }
 }
 
 function toggleStack() {
@@ -1344,7 +1383,8 @@ function showDragPreview() {
         showPreview(d.stacked ? g : { x: g.x, y: g.y + barH, width: g.width, height: g.height - barH });
         return;
     }
-    const n = grab.dropNode || grab.phNode;
+    const sp = spaces.get(grab.key);
+    const n = grab.dropNode || (sp && inTree(sp.tiling, grab.phNode) ? grab.phNode : null);
     if (n) showPreview(slotRect(n));
 }
 
@@ -1392,21 +1432,111 @@ function startDrag(w) {
     const n = nodeHolding(sp.tiling, ref);
     if (!n) return;
     const d = n.data;
-    if (d.windows.length > 1) {
+    const torn = tearOff && tearOff.ref === ref && Date.now() - tearOff.at < 2000;
+    tearOff = null;
+    if (torn && d.windows.length > 1) {
         removeMember(d, ref, true);
         raise(w);
         setStacked(ref, false);
         grab.data = C.newMapped(ref, C.copyGeo(d.geo));
         grab.zone = null;
+        freeze(sp);
         layout(grab.key);
         return;
+    }
+    // A stack travels whole, as upstream's Super+drag; the members behind the dragged one would be left
+    // standing in the old slot, so they are hidden until the drop.
+    for (const m of d.windows) {
+        const o = winOf(m);
+        if (!o || o === w) continue;
+        try { grab.hidden.push({ w: o, opacity: o.opacity }); o.opacity = 0; } catch (e) {}
     }
     grab.data = d;
     grab.phNode = n;
     n.data = C.newPlaceholder(++phSeq, C.GRABBED_WINDOW, C.copyGeo(d.geo));
-    grab.zone = { kind: C.ZONE_INITIAL_PLACEHOLDER, node: n };
+    freeze(sp);
+    grab.zone = { kind: C.ZONE_INITIAL_PLACEHOLDER, node: frozenOf(n) };
     dropStackUi(d);
     layout(grab.key);
+}
+
+// Zones are measured on the layout as the drag found it: a preview reshapes the windows, not the grid.
+function freeze(sp) {
+    grab.frozen = C.freezeTree(sp.tiling, drawnRect);
+    grab.frozenRefs = refsIn(sp.tiling);
+}
+function drawnRect(n) {
+    const g = applied.get(n.data.ref);
+    if (!g || n.data.stacked) return null;
+    const s = n.data.geo;
+    if (g.width <= s.w && g.height <= s.h) return null;
+    return { x: g.x, y: g.y, w: g.width, h: g.height };
+}
+function refsIn(root) {
+    const out = [];
+    for (const n of C.preOrder(root)) if (C.isMapped(n.data)) for (const r of n.data.windows) out.push(String(r));
+    return out.sort().join("|");
+}
+function frozenOf(live) {
+    for (const s of C.preOrder(grab.frozen)) if (s.live === live) return s;
+    return null;
+}
+function inTree(root, n) {
+    while (n && n.parent) n = n.parent;
+    return !!n && n === root;
+}
+function zoneUnderCursor(sp) {
+    const cp = ws.cursorPos;
+    return C.zoneAt(grab.frozen || sp.tiling, { x: cp.x, y: cp.y }, grab.zone);
+}
+// The frozen node of a group the drag dissolved stands for its surviving child.
+function liveNode(sp, s) {
+    if (!s) return null;
+    if (inTree(sp.tiling, s.live)) return s.live;
+    const rest = s.children.filter((c) => c.live !== grab.phNode);
+    return rest.length === 1 ? liveNode(sp, rest[0]) : null;
+}
+// The grabbed slot is put back where it was, with the sizes it had.
+function restoreGrabbed(sp, s) {
+    if (inTree(sp.tiling, grab.phNode)) return true;
+    const p = s.parent;
+    if (!p) { sp.tiling = grab.phNode; return true; }
+    const idx = p.children.indexOf(s);
+    let g = inTree(sp.tiling, p.live) ? p.live : null;
+    if (g && C.isGroup(g.data) && g.data.sizes.length === p.children.length - 1) {
+        C.insertChild(g, grab.phNode, idx);
+        C.addWindow(g.data, idx);
+    } else {
+        const other = liveNode(sp, p.children[idx === 0 ? 1 : 0]);
+        if (!other || p.children.length !== 2) return false;
+        const wasRoot = other === sp.tiling;
+        g = C.newGroupAround(other, grab.phNode, p.data.orientation);
+        C.makeNthSibling(grab.phNode, idx);
+        g.data.geo = C.copyGeo(p.data.geo);
+        if (wasRoot) sp.tiling = g;
+    }
+    if (g.data.sizes.length === p.data.sizes.length) g.data.sizes = p.data.sizes.slice();
+    return true;
+}
+function liveZone(sp, z) {
+    const s = z.node;
+    if (z.kind === C.ZONE_INITIAL_PLACEHOLDER) {
+        if (!grab.phNode || s.live !== grab.phNode || !restoreGrabbed(sp, s)) return null;
+        return { kind: z.kind, node: grab.phNode };
+    }
+    const n = liveNode(sp, s);
+    if (!n) return null;
+    if (z.kind === C.ZONE_GROUP_EDGE) {
+        return C.isGroup(n.data) ? { kind: z.kind, node: n, dir: z.dir } : { kind: C.ZONE_WINDOW_SPLIT, node: n, dir: z.dir };
+    }
+    if (z.kind === C.ZONE_GROUP_INTERIOR) {
+        if (n !== s.live) return null;
+        let idx = -1;
+        for (let i = 0; i <= z.idx && i < s.children.length; i++) if (s.children[i].live.parent === n) idx++;
+        return { kind: z.kind, node: n, idx };
+    }
+    if (!C.isMapped(n.data)) return null;
+    return { kind: z.kind, node: n, dir: z.dir, geo: z.geo };
 }
 
 function previewDrag(w) {
@@ -1416,14 +1546,7 @@ function previewDrag(w) {
     if (!grab.data) return;
     const sp = spaces.get(grab.key);
     if (!sp) return;
-    const cp = ws.cursorPos;
-    // ACCEPTED DIVERGENCE: committing a zone changes the frame the next is measured in, so the layout would
-    // flicker between split and stack; wait until the pointer travels EDGE_BAND (upstream's figure).
-    if (grab.committedAt) {
-        const dx = cp.x - grab.committedAt.x, dy = cp.y - grab.committedAt.y;
-        if (Math.hypot(dx, dy) < C.EDGE_BAND) { pending = null; return; }
-    }
-    const z = C.zoneAt(sp.tiling, { x: cp.x, y: cp.y }, grab.zone);
+    const z = zoneUnderCursor(sp);
     if (C.zonesEqual(z, grab.zone)) { pending = null; return; }
     if (C.zonesEqual(z, pending)) return;
     if (DEBUG) log("zone " + z.kind);
@@ -1448,34 +1571,30 @@ function commitZone() {
     if (grab.dropNode) { sp.tiling = C.unmapInternal(sp.tiling, grab.dropNode); grab.dropNode = null; }
     grab.stackTarget = null;
 
-    // The zone is re-read here: removing the previous drop zone can dissolve its group, so the `z.node`
-    // the dwell timer waited on may no longer be in the tree.
-    const cp = ws.cursorPos;
-    z = C.zoneAt(sp.tiling, { x: cp.x, y: cp.y }, grab.zone);
+    // A window that opened or closed mid-drag makes the frozen layout stale.
+    if (grab.frozen && refsIn(sp.tiling) !== grab.frozenRefs) freeze(sp);
+    z = zoneUnderCursor(sp);
+    const live = liveZone(sp, z);
+    if (!live) { layout(grab.key); return; }
 
-    if (z.kind === C.ZONE_INITIAL_PLACEHOLDER) {
-        grab.zone = z;
-        grab.committedAt = { x: ws.cursorPos.x, y: ws.cursorPos.y };
-        layout(grab.key);
-        return;
-    }
-    if (z.kind === C.ZONE_WINDOW_STACK) {
-        grab.stackTarget = z.node;
-    } else {
+    if (live.kind === C.ZONE_WINDOW_STACK) {
+        grab.stackTarget = live.node;
+    } else if (live.kind !== C.ZONE_INITIAL_PLACEHOLDER) {
         const ph = C.node(C.newPlaceholder(++phSeq, C.DROP_ZONE, C.copyGeo(C.INITIAL_GEO)));
-        const r = C.dropWindow(sp.tiling, ph, z, sp.area);
+        const r = C.dropWindow(sp.tiling, ph, live, sp.area);
         sp.tiling = r.root;
         grab.dropNode = ph;
     }
-    if (grab.phNode) { sp.tiling = C.unmapInternal(sp.tiling, grab.phNode); grab.phNode = null; }
+    if (live.kind !== C.ZONE_INITIAL_PLACEHOLDER && grab.phNode && inTree(sp.tiling, grab.phNode)) {
+        sp.tiling = C.unmapInternal(sp.tiling, grab.phNode);
+    }
     grab.zone = z;
-    grab.committedAt = { x: ws.cursorPos.x, y: ws.cursorPos.y };
     layout(grab.key);
 }
 
 function dropGrabNodes(sp, g) {
     if (g.dropNode) sp.tiling = C.unmapInternal(sp.tiling, g.dropNode);
-    if (g.phNode) sp.tiling = C.unmapInternal(sp.tiling, g.phNode);
+    if (g.phNode && inTree(sp.tiling, g.phNode)) sp.tiling = C.unmapInternal(sp.tiling, g.phNode);
 }
 
 function finishDrag(g) {
@@ -1494,7 +1613,7 @@ function finishDrag(g) {
         const geo = g.dropNode.data.geo;
         g.dropNode.data = g.data;
         g.dropNode.data.geo = geo;
-    } else if (g.phNode && g.data) {
+    } else if (g.phNode && g.data && inTree(sp.tiling, g.phNode)) {
         g.phNode.data = g.data;
     } else if (g.data) {
         sp.tiling = C.mapToTree(sp.tiling, C.node(g.data), null, null, sp.area);
@@ -1547,13 +1666,14 @@ function moveSeam(n, edge, delta) {
 
 function grabStarted(w) {
     if (grab && grab.w === w) return;
+    moving = null;
     // A grab in flight for another window is finished, not overwritten; both drag ends arrive on two
     // signals and can interleave.
     if (grab) { try { grabFinished(grab.w); } catch (e) { log("grab handover: " + e); } }
     hidePreview();
     manual = true;
     pending = null;
-    grab = { w, rect: fg(w), resizing: !!w.resize, key: null, data: null, phNode: null, dropNode: null, stackTarget: null, zone: null, committedAt: null };
+    grab = { w, rect: fg(w), resizing: !!w.resize, key: null, data: null, phNode: null, dropNode: null, stackTarget: null, zone: null, frozen: null, frozenRefs: null, hidden: [] };
     if (!grab.resizing && attached(w)) startDrag(w);
     else grab.key = homeOf.get(refOf(w));
 }
@@ -1565,8 +1685,7 @@ function grabFinished(w) {
         // because nothing was committed.
         if (!g.resizing && !pending && !g.dropNode && !g.stackTarget) {
             const sp = spaces.get(g.key);
-            const cp = ws.cursorPos;
-            if (sp) pending = C.zoneAt(sp.tiling, { x: cp.x, y: cp.y }, g.zone);
+            if (sp) pending = zoneUnderCursor(sp);
         }
         if (!g.resizing && pending) commitZone();
         grab = null;
@@ -1574,6 +1693,7 @@ function grabFinished(w) {
     } catch (e) {
         log("drop failed: " + e + " @ " + (e && e.stack));
     } finally {
+        for (const h of g.hidden) { try { h.w.opacity = h.opacity; } catch (e) {} }
         grab = null;
         pending = null;
         manual = false;
@@ -1709,9 +1829,18 @@ function onRemoved(w) {
         if (grab && grab.w === w) {
             const g = grab;
             grab = null; pending = null; manual = false; hidePreview();
+            for (const h of g.hidden) { try { h.w.opacity = h.opacity; } catch (e) {} }
             const sp = spaces.get(g.key);
             if (sp) {
-                dropGrabNodes(sp, g);
+                // The rest of a dragged stack goes back to its slot.
+                if (g.data && g.data.windows.length > 1) {
+                    removeMember(g.data, ref);
+                    if (g.dropNode) sp.tiling = C.unmapInternal(sp.tiling, g.dropNode);
+                    if (inTree(sp.tiling, g.phNode)) g.phNode.data = g.data;
+                    else sp.tiling = C.mapToTree(sp.tiling, C.node(g.data), null, null, sp.area);
+                } else {
+                    dropGrabNodes(sp, g);
+                }
                 homeOf.delete(ref);
                 layout(g.key);
             }

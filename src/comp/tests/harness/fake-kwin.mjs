@@ -151,7 +151,7 @@ export async function createWorld(argv, opts = {}) {
         const w = {
             internalId: 'w' + (++ids), resourceClass: cls, caption, normalWindow: true, transient: false,
             dialog: false, specialWindow: false, skipPager: false, onAllDesktops: false, icon: null,
-            noBorder: false, closed: false, deaf: false, desktops: [desk], output: out, moveable: true,
+            noBorder: false, opacity: 1, closed: false, deaf: false, desktops: [desk], output: out, moveable: true,
             resizeable: true, minimized: false, fullScreen: false, move: false, resize: false,
             maximizeMode: 0, tile: null,
             minSize: size(fixed || minSize, 0), floor: size(min, 0), ceil: size(max, Infinity),

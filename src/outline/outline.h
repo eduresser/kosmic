@@ -41,6 +41,10 @@ public:
     // mismatch fails silently. Empty or unparsable means nothing selected.
     Q_SCRIPTABLE void SetSelection(const QString &rect);
 
+    // Starts a pointer move of the window with that internalId from where the cursor is, as a titlebar press
+    // does; a script only has slotWindowMove, which warps the cursor to the window's centre first.
+    Q_SCRIPTABLE void StartMove(const QString &internalId);
+
 private:
     void loadConfig();
     void onWindowAdded(Window *window);
@@ -51,7 +55,8 @@ private:
 
     // Topmost, so other windows of a selected group cannot paint over the line.
     Window *anchorFor(const RectF &sel) const;
-    BorderOutline outlineFor(const Window *anchor) const;
+    BorderOutline outlineFor(const Window *anchor, bool squareTop) const;
+    BorderOutline roundOutlineFor(const Window *anchor) const;
 
     std::optional<RectF> m_selection;
     QPointer<Window> m_anchor;
