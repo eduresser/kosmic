@@ -837,19 +837,7 @@ function doSwap(fromRef) {
     if (back) ws.activeWindow = back;
 }
 
-// A single desktop's grid cannot tell the strip's orientation, so the last one seen stands.
-let stripVertical = false;
 function workspaceExit(dir) {
-    try {
-        const g = ws.desktopGridSize;
-        if (g && g.width * g.height > 1) stripVertical = g.width === 1;
-    } catch (e) {}
-    const vertical = stripVertical;
-    if (vertical) {
-        if (dir === "up") return { step: -1, entry: C.UP };
-        if (dir === "down") return { step: 1, entry: C.DOWN };
-        return null;
-    }
     if (dir === "left") return { step: -1, entry: C.LEFT };
     if (dir === "right") return { step: 1, entry: C.RIGHT };
     return null;
