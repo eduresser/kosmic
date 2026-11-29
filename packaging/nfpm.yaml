@@ -40,6 +40,10 @@ contents:
   - src: ${STAGE}/usr
     dst: /usr
     type: tree
+  - src: ${STAGE}/etc/xdg/autostart/kosmic-firstrun.desktop
+    dst: /etc/xdg/autostart/kosmic-firstrun.desktop
+    type: config
+    file_info: {mode: 0644}
   - src: LICENSE
     dst: /usr/share/doc/kosmic/copyright
     file_info: {mode: 0644}

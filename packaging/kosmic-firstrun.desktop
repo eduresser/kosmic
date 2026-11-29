@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=KOSMIC first run
+Exec=kosmic-firstrun
+Icon=kosmic-tiling-symbolic
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=2

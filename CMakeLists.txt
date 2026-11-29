@@ -39,7 +39,10 @@ if(INSTALL_SETUP)
     install(PROGRAMS install.sh DESTINATION "${CMAKE_INSTALL_DATADIR}/kosmic")
     install(DIRECTORY install.d DESTINATION "${CMAKE_INSTALL_DATADIR}/kosmic"
             PATTERN "kosmic-open" EXCLUDE)
-    install(PROGRAMS install.d/kosmic-open packaging/kosmic-setup DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(PROGRAMS install.d/kosmic-open packaging/kosmic-setup packaging/kosmic-firstrun
+            DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(FILES packaging/kosmic-activate.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+    install(FILES packaging/kosmic-firstrun.desktop DESTINATION "${CMAKE_INSTALL_FULL_SYSCONFDIR}/xdg/autostart")
 endif()
 
 # KWin loads only plugins built for its exact version, so packages compile them on the machine.

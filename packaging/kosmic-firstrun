@@ -1,0 +1,28 @@
+#!/bin/sh
+#   kosmic-firstrun        at login: offer kosmic-setup once, unless this user already has KOSMIC
+#   kosmic-firstrun --now  from the application menu: set up now, then offer to log out
+state="${XDG_STATE_HOME:-$HOME/.local/state}/kosmic"
+asked="$state/firstrun-asked"
+log="$state/setup.log"
+mkdir -p "$state"
+
+notify() {
+  notify-send --app-name=KOSMIC --icon=kosmic-tiling-symbolic "$@"
+}
+
+if [ "${1:-}" != --now ]; then
+  [ -e "$asked" ] && exit 0
+  : > "$asked"
+  [ "$(kreadconfig6 --file kwinrc --group Plugins --key kosmic-tilingEnabled)" = true ] && exit 0
+  answer="$(notify --wait --action=setup='Activate' 'KOSMIC is installed' \
+    'Activate COSMIC-style tiling for your user. You can also do it later from the application menu: Activate KOSMIC.')"
+  [ "$answer" = setup ] || exit 0
+fi
+
+if ! kosmic-setup > "$log" 2>&1; then
+  notify --urgency=critical 'KOSMIC could not be activated' "The details are in $log"
+  exit 1
+fi
+answer="$(notify --wait --action=logout='Log out now' 'KOSMIC is ready' 'Log out and back in to start it.')"
+[ "$answer" = logout ] && exec busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout
+exit 0

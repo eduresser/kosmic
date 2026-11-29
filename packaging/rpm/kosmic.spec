@@ -35,6 +35,9 @@ install -Dm644 %{kosmic_repo}/LICENSE %{buildroot}%{_datadir}/doc/kosmic/copyrig
 /usr/bin/kosmic-setup
 /usr/bin/kosmic-open
 /usr/bin/kosmic-rebuild
+/usr/bin/kosmic-firstrun
+/usr/share/applications/kosmic-activate.desktop
+%config(noreplace) /etc/xdg/autostart/kosmic-firstrun.desktop
 /usr/share/kosmic
 /usr/share/kwin/scripts/kosmic-tiling
 /usr/share/kwin/effects/kosmic-tiling-anim

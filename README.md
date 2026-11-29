@@ -142,7 +142,10 @@ sudo apt update && sudo apt full-upgrade     # KDE Neon, Ubuntu, Debian (on Neon
 sudo pacman -Syu                             # Arch and derivatives
 ```
 
-Then install the package for your distribution and, as your own user:
+Then install the package for your distribution, from a terminal or by opening it in Discover, and
+restart. At the next login a notification offers to activate KOSMIC for your user; after that, log out
+and back in once more (the notification has a button for it). The same is in the application menu as
+**Activate KOSMIC**, and in a terminal it is:
 
 ```sh
 kosmic-setup

@@ -11,6 +11,8 @@ bad() { printf '   FAIL: %s\n' "$*"; failed=1; }
 case "${1:-}" in
   root)
     for f in /usr/bin/kosmic-setup /usr/bin/kosmic-open /usr/share/kosmic/install.sh \
+             /usr/bin/kosmic-firstrun /etc/xdg/autostart/kosmic-firstrun.desktop \
+             /usr/share/applications/kosmic-activate.desktop \
              /usr/share/kwin/scripts/kosmic-tiling/metadata.json \
              /usr/share/kwin/effects/kosmic-tiling-anim/metadata.json \
              /usr/share/kwin/effects/kosmic-focusdim/metadata.json \
@@ -30,7 +32,7 @@ case "${1:-}" in
     [ -x /usr/bin/kosmic-rebuild ] && ok "kosmic-rebuild installed" || bad "missing /usr/bin/kosmic-rebuild"
     [ -s /var/lib/kosmic/manifest ] && ok "the postinstall built the compiled components ($(wc -l < /var/lib/kosmic/manifest) files)" \
       || bad "no build manifest: the postinstall did not compile the components"
-    for t in kwriteconfig6 kreadconfig6 busctl awk pgrep flock xdg-open xdg-settings plasmashell bash; do
+    for t in kwriteconfig6 kreadconfig6 busctl awk pgrep flock xdg-open xdg-settings plasmashell bash notify-send; do
       command -v "$t" >/dev/null 2>&1 && ok "$t resolved by the package's dependencies" || bad "$t not installed"
     done
     for q in org/kde/plasma/plasma5support org/kde/kirigami org/kde/plasma/plasmoid org/kde/plasma/components org/kde/plasma/extras; do
@@ -65,6 +67,8 @@ case "${1:-}" in
       && ok "command shortcuts written" || bad "no command shortcut written"
     grep -q '^Exec=/usr/bin/kosmic-open' "$HOME/.local/share/applications/kosmic-browser.desktop" \
       && ok "shortcuts point at the packaged kosmic-open" || bad "shortcut Exec is not /usr/bin/kosmic-open"
+    timeout 10 kosmic-firstrun && [ -e "$HOME/.local/state/kosmic/firstrun-asked" ] \
+      && ok "kosmic-firstrun stays quiet for a user who already has KOSMIC" || bad "kosmic-firstrun asked or hung"
     kosmic-setup --uninstall >/dev/null 2>&1 && ok "kosmic-setup --uninstall" || bad "uninstall failed"
     [ -z "$(kreadconfig6 --file kwinrc --group Plugins --key kosmic-tilingEnabled)" ] \
       && ok "script entry removed from kwinrc" || bad "kosmic-tilingEnabled left behind"
