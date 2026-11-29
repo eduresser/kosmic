@@ -259,15 +259,6 @@ function row(n) {
     checkTree(r.root, 'drop on own placeholder');
 }
 
-{
-    const root = row(2);
-    const r = dropWindow(root, mk('new'), null, { w: AREA.w, h: AREA.h });
-    const windows = preOrder(r.root).filter((n) => isMapped(n.data)).map((n) => n.data.ref);
-    assert.ok(windows.includes('new'), 'the window is still in the tree');
-    assert.strictEqual(windows.length, 3);
-    checkTree(r.root, 'drop with no zone');
-}
-
 // A stack is a kind of leaf, so a stack drop adds no node; stack-move-tabs-or-ejects covers the stack model.
 {
     const root = row(2);

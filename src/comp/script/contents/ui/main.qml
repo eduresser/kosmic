@@ -7,7 +7,6 @@ import "../code/keymap.mjs" as Keymap
 
 Item {
     id: root
-    // A modal shortcut binds only while its mode is active (resize shares Meta+Left with focus).
     property string activeMode: ""
     // Shortcuts are registered a few seconds after the script starts: at login KWin loads scripts before the
     // global shortcut daemon is ready, and keys registered that early are silently never delivered.
@@ -23,7 +22,7 @@ Item {
 
     // With chordhold on, the chord belongs to the plugin, which sits after InputFilterOrder::GlobalShortcut: a normal
     // shortcut would match first and fire alongside it. So the toggles register an unpressable placeholder instead.
-    property bool chordHold: String(KWin.readConfig("ChordHold", "false")).toLowerCase() === "true"
+    property bool chordHold: root.cfgBool("ChordHold", "false")
     function sequenceFor(name, chord) {
         if (root.chordHold && Keymap.SUPERSEDED[name] !== undefined) return Keymap.SUPERSEDED[name];
         return chord;
@@ -37,23 +36,27 @@ Item {
             name: modelData[0]
             text: modelData[1]
             sequence: root.sequenceFor(modelData[0], modelData[2])
-            onActivated: { try { Kosmic.action(modelData[4]); } catch (e) { root.dbg("action error: " + e + " @ " + e.stack); } }
+            onActivated: { try { Kosmic.action(modelData[3]); } catch (e) { root.dbg("action error: " + e + " @ " + e.stack); } }
         }
     }
 
     function dbg(msg) { console.log("kosmic-tiling: " + msg); }
+    function cfgBool(key, fallback) { return String(KWin.readConfig(key, fallback)).toLowerCase() === "true"; }
+
+    function overlay(item, component, what) {
+        if (item) return item;
+        if (!component || component.status !== Component.Ready) {
+            root.dbg(what + " unavailable: " + (component ? component.errorString() : "no component"));
+            return null;
+        }
+        return component.createObject(root);
+    }
 
     property Component zoneComponent: Qt.createComponent(Qt.resolvedUrl("DropZone.qml"))
     property var zoneItem: null
     function showZone(x, y, w, h) {
-        if (!zoneItem) {
-            if (!zoneComponent || zoneComponent.status !== Component.Ready) {
-                root.dbg("drop zone unavailable: " + (zoneComponent ? zoneComponent.errorString() : "no component"));
-                return false;
-            }
-            zoneItem = zoneComponent.createObject(root);
-            if (!zoneItem) return false;
-        }
+        zoneItem = root.overlay(zoneItem, zoneComponent, "drop zone");
+        if (!zoneItem) return false;
         zoneItem.place(x, y, w, h);
         return true;
     }
@@ -75,21 +78,15 @@ Item {
     }
 
     // A script window is always Normal to the Overview (internalwindow.cpp:154), so it is built only where focusdim needs it.
-    property bool selectionMarker: String(KWin.readConfig("SelectionMarker", "true")).toLowerCase() === "true"
+    property bool selectionMarker: root.cfgBool("SelectionMarker", "true")
     property Component selectionComponent: null
     property var selectionItem: null
     function showSelection(x, y, w, h) {
         root.publishSelection(x + "," + y + "," + w + "," + h);
         if (!root.selectionMarker) return true;
-        if (!selectionItem) {
-            if (!selectionComponent) selectionComponent = Qt.createComponent(Qt.resolvedUrl("Selection.qml"));
-            if (!selectionComponent || selectionComponent.status !== Component.Ready) {
-                root.dbg("selection marker unavailable: " + (selectionComponent ? selectionComponent.errorString() : "no component"));
-                return false;
-            }
-            selectionItem = selectionComponent.createObject(root);
-            if (!selectionItem) return false;
-        }
+        if (!selectionItem && !selectionComponent) selectionComponent = Qt.createComponent(Qt.resolvedUrl("Selection.qml"));
+        selectionItem = root.overlay(selectionItem, selectionComponent, "selection marker");
+        if (!selectionItem) return false;
         selectionItem.place(x, y, w, h);
         return true;
     }
@@ -101,18 +98,14 @@ Item {
 
     property Component barComponent: Qt.createComponent(Qt.resolvedUrl("TabBar.qml"))
     function newBar() {
-        if (!barComponent || barComponent.status !== Component.Ready) {
-            root.dbg("tab bar unavailable: " + (barComponent ? barComponent.errorString() : "no component"));
-            return null;
-        }
-        var o = barComponent.createObject(root);
+        var o = root.overlay(null, barComponent, "tab bar");
         if (!o) return null;
         o.tabActivated.connect(function (id, i) { try { Kosmic.tabActivate(id, i); } catch (e) { root.dbg("tab activate: " + e); } });
         o.tabClosed.connect(function (id, i) { try { Kosmic.tabClose(id, i); } catch (e) { root.dbg("tab close: " + e); } });
         return o;
     }
 
-    property bool osdEnabled: String(KWin.readConfig("StackOsd", "false")).toLowerCase() === "true"
+    property bool osdEnabled: root.cfgBool("StackOsd", "false")
     DBusCall {
         id: osdCall
         service: "org.kde.plasmashell"
@@ -136,10 +129,10 @@ Item {
 
     // cosmic-comp's swap grab takes bare arrows; a KWin script has no seat grab and only gets keys via registerShortcut,
     // so the arrows keep Meta and this OSD names the chord.
-    property bool modeOsdEnabled: String(KWin.readConfig("ModeOsd", "true")).toLowerCase() === "true"
+    property bool modeOsdEnabled: root.cfgBool("ModeOsd", "true")
     function chordFor(handler) {
         for (var i = 0; i < Keymap.KEYS.length; i++) {
-            if (Keymap.KEYS[i][4] === handler) return Keymap.KEYS[i][2];
+            if (Keymap.KEYS[i][3] === handler) return Keymap.KEYS[i][2];
         }
         return "";
     }
@@ -154,8 +147,7 @@ Item {
         } else {
             return;
         }
-        osdCall.arguments = ["preferences-system-windows-effect-presentwindows", String(text)];
-        osdCall.call();
+        root.sendOsd(text);
     }
 
     // Plasma hides its OSD after 1800ms (OsdItem.qml:19) with no way to extend it, and modes here are toggles that can last
@@ -169,6 +161,9 @@ Item {
 
     function osd(text) {
         if (!root.osdEnabled) return;
+        root.sendOsd(text);
+    }
+    function sendOsd(text) {
         osdCall.arguments = ["preferences-system-windows-effect-presentwindows", String(text)];
         osdCall.call();
     }
@@ -177,7 +172,6 @@ Item {
     property alias dragTimer: dragTimerObj
     Timer {
         id: dragTimerObj
-        interval: 150
         repeat: false
         onTriggered: { try { Kosmic.dragCommit(); } catch (e) { root.dbg("drag commit error: " + e); } }
     }

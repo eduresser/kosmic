@@ -107,3 +107,60 @@ assert.ok(!same(g(d), g(mate)), 'no window shares a rect any more');
 assert.ok(!d.noBorder && !mate.noBorder, 'decorations are back');
 assert.equal(anyOverlap([b, c, d], 1), null, 'no overlap after dissolve: ' + show([b, c, d]));
 
+
+// Taking a member out keeps the index, as cosmic-comp does (stack.rs remove_window: active.min(len - 1)):
+// the member after the one in front comes forward, and gets focus only if the stack had it.
+{
+  const titles = () => liveBar().tabs.map((t) => t.title[0]);
+  const build = (...extra) => {
+    W.closeAll();
+    settle();
+    const others = extra.map(open);
+    const [x, y, z] = [open('x'), open('y'), open('z')];
+    dropOn(y, x, 0.5, 0.5);
+    dropOn(z, x, 0.5, 0.5);
+    settle();
+    assert.deepEqual(titles(), ['x', 'y', 'z'], 'one stack of three');
+    return [x, y, z, ...others];
+  };
+  const shows = (front, members, msg) => {
+    assert.equal(W.onTop(members), front, msg + ': ' + front.resourceClass + ' is drawn over the other members');
+    assert.ok(members.every((m) => same(g(m), g(front))), msg + ': the members still share one rect');
+  };
+  const takeOut = (w) => { w.desktops = [{ id: 'elsewhere' }]; settle(); };
+
+  let [x, y, z] = build();
+  P.tabActivate(liveBar().id, 1);
+  takeOut(x);
+  assert.ok(W.audit().some((l) => l.includes(x.internalId)), 'the audit took x out');
+  assert.deepEqual(titles(), ['y', 'z']);
+  assert.equal(liveBar().active, 1, 'a member before the one in front leaves the index alone: z is marked');
+  assert.equal(ws.activeWindow, z, 'the stack had focus, so z takes it');
+  shows(z, [y, z], 'removing before the front');
+
+  let o;
+  [x, y, z, o] = build('o');
+  P.tabActivate(liveBar().id, 1);
+  focus(o);
+  takeOut(x);
+  assert.equal(liveBar().active, 1, 'z is marked although the stack is not focused');
+  assert.equal(ws.activeWindow, o, 'focus elsewhere stays where it is');
+  shows(z, [y, z], 'removing before the front, unfocused');
+
+  [x, y, z] = build();
+  P.tabActivate(liveBar().id, 2);
+  close(z);
+  settle();
+  assert.deepEqual(titles(), ['x', 'y']);
+  assert.equal(liveBar().active, 1, 'closing the last member while in front falls back to the new last');
+  assert.equal(ws.activeWindow, y);
+  shows(y, [x, y], 'closing the last member in front');
+
+  [x, y, z] = build();
+  P.tabActivate(liveBar().id, 0);
+  close(z);
+  settle();
+  assert.deepEqual(titles(), ['x', 'y']);
+  assert.equal(liveBar().active, 0, 'closing a member behind the front keeps x in front');
+  shows(x, [x, y], 'closing behind the front');
+}

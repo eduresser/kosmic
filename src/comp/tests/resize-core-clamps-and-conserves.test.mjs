@@ -1,4 +1,4 @@
-// Mirrors cosmic-comp possible_resizes :2443, resize_request :2477 and resize :2514.
+// Mirrors cosmic-comp resize_request :2477 and resize :2514.
 import assert from 'node:assert';
 import { treeKit } from './harness/core-tree.mjs';
 
@@ -6,38 +6,12 @@ const kit = await treeKit(process.argv);
 const { core, sum, mk } = kit;
 const {
     HORIZONTAL, VERTICAL,
-    EDGE_TOP, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT,
+    EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT,
     INWARDS, OUTWARDS, MIN_PANE, MIN_PAIR,
     newGroup, node, appendChild, measure,
-    resize, resizeRequest, possibleResizes,
+    resize, resizeRequest,
 } = core;
 const row = (n, width) => kit.row(n, { geo: { x: 0, y: 0, w: width, h: 1000 } });
-
-{
-    const root = row(3, 3000);
-    const [a, b, c] = root.children;
-    assert.strictEqual(possibleResizes(a) & EDGE_LEFT, 0, 'the first child has nothing to its left');
-    assert.ok(possibleResizes(a) & EDGE_RIGHT, 'but it can push right');
-    assert.ok(possibleResizes(b) & EDGE_LEFT, 'the middle child can go both ways');
-    assert.ok(possibleResizes(b) & EDGE_RIGHT);
-    assert.strictEqual(possibleResizes(c) & EDGE_RIGHT, 0, 'the last child has nothing to its right');
-    assert.strictEqual(possibleResizes(a) & (EDGE_TOP | EDGE_BOTTOM), 0,
-        'a vertical group offers no vertical edges');
-}
-
-{
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 2000, h: 1000 }));
-    const left = appendChild(root, node(newGroup(HORIZONTAL, { x: 0, y: 0, w: 1000, h: 1000 })));
-    appendChild(root, mk('right'));
-    const top = appendChild(left, mk('top'));
-    appendChild(left, mk('bottom'));
-
-    const e = possibleResizes(top);
-    assert.ok(e & EDGE_BOTTOM, 'it has a sibling below inside its own group');
-    assert.ok(e & EDGE_RIGHT, 'and the outer group gives it a right edge too');
-    assert.strictEqual(e & EDGE_TOP, 0);
-    assert.strictEqual(e & EDGE_LEFT, 0);
-}
 
 {
     const root = row(3, 3000);

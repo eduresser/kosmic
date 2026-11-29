@@ -108,6 +108,11 @@ async function world(n) {
   w.P.action('swap-arm');
   assert.equal(w.ui.activeMode, 'swap', 'the chord going down arms the mode');
   assert.deepEqual(w.modes, ['swap'], 'and says so once, though the plugin may begin twice');
+  // Past the repeat window, so only arm's idempotence keeps it armed.
+  advance(1000);
+  w.P.action('swap-arm');
+  assert.equal(w.ui.activeMode, 'swap', 'a late second begin leaves it armed');
+  assert.deepEqual(w.modes, ['swap'], 'and does not arm it again');
 
   w.P.action('focus-right');
   const landed = w.ws.activeWindow;
