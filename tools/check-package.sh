@@ -34,8 +34,13 @@ case "${1:-}" in
     [ -x /usr/bin/kosmic-rebuild ] && ok "kosmic-rebuild installed" || bad "missing /usr/bin/kosmic-rebuild"
     [ -s /var/lib/kosmic/manifest ] && ok "the postinstall built the compiled components ($(wc -l < /var/lib/kosmic/manifest) files)" \
       || bad "no build manifest: the postinstall did not compile the components"
-    for t in kwriteconfig6 kreadconfig6 busctl awk; do
+    # Everything the code calls at run time has to arrive with the package, on a bare system too.
+    for t in kwriteconfig6 kreadconfig6 busctl awk pgrep flock xdg-open xdg-settings plasmashell bash; do
       command -v "$t" >/dev/null 2>&1 && ok "$t resolved by the package's dependencies" || bad "$t not installed"
+    done
+    for q in org/kde/plasma/plasma5support org/kde/kirigami org/kde/plasma/plasmoid org/kde/plasma/components org/kde/plasma/extras; do
+      any_file /usr/lib/qt6/qml/$q/qmldir /usr/lib64/qt6/qml/$q/qmldir /usr/lib/*/qt6/qml/$q/qmldir \
+        && ok "QML import ${q//\//.} installed" || bad "QML import ${q//\//.} missing (the applet needs it)"
     done
     kosmic-setup >/dev/null 2>&1 && bad "kosmic-setup ran as root" || ok "kosmic-setup refuses to run as root"
     ;;

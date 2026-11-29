@@ -124,8 +124,11 @@ shortcut file once, at the start of the session.
 
 ### From a package
 
-`.deb`, `.rpm` and Arch packages are attached to each release: one `.deb` for KDE Neon, Ubuntu and
-Debian, one `.rpm` for Fedora, one for openSUSE, and one for Arch Linux and its derivatives. Each
+Three packages are attached to each release, one per package format: a `.deb` for Ubuntu, KDE Neon,
+Debian and their derivatives, an `.rpm` for Fedora and openSUSE, and a `.pkg.tar.zst` for Arch and its
+derivatives (CachyOS, EndeavourOS, Manjaro). The `.rpm` is one file for both: where the two name a
+dependency differently it asks for either name. Every dependency is declared, including the ones a
+Plasma desktop already has, so nothing has to be installed by hand even on a minimal system. Each
 brings **everything**: the KWin script, the two effects, the applet and its icons, and the four
 compiled components (`kosmic-chordhold`, `kosmic-outline`, `kosmic-swipe` and `kosmic-stated`). Install
 the one for yours, then, as your own user:

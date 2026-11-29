@@ -12,6 +12,7 @@ URL:            https://github.com/eduresser/kosmic
 BuildArch:      noarch
 AutoReqProv:    no
 @REQUIRES@
+@RECOMMENDS@
 
 %description
 The KWin script, the two effects, the panel applet and kosmic-setup, which enables them for a user,

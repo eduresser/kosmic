@@ -20,6 +20,9 @@ license: GPL-3.0-only
 depends:
 @DEPENDS@
 
+recommends:
+@RECOMMENDS@
+
 scripts:
   postinstall: packaging/scripts/postinstall.sh
   preremove: packaging/scripts/preremove.sh

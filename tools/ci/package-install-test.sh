@@ -33,11 +33,11 @@ case "$distro" in
   ubuntu2404) image=docker.io/library/ubuntu:24.04
               install="apt-get update && apt-get install -y --no-install-recommends ./dist/deb/kosmic_*.deb" ;;
   fedora)     image=registry.fedoraproject.org/fedora:latest
-              install="dnf install -y --setopt=install_weak_deps=False ./dist/fedora/kosmic-*.rpm"
+              install="dnf install -y --setopt=install_weak_deps=False ./dist/rpm/kosmic-*.rpm"
               update="dnf reinstall -y kwin-devel"
               remove="dnf remove -y kosmic" ;;
   opensuse)   image=registry.opensuse.org/opensuse/tumbleweed:latest
-              install="zypper --non-interactive install --no-recommends --allow-unsigned-rpm ./dist/opensuse/kosmic-*.rpm"
+              install="zypper --non-interactive install --no-recommends --allow-unsigned-rpm ./dist/rpm/kosmic-*.rpm"
               update="zypper --non-interactive install -f --no-recommends kwin6-devel"
               remove="zypper --non-interactive remove kosmic" ;;
   arch)       image=docker.io/library/archlinux:latest

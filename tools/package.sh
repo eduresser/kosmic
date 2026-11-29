@@ -35,7 +35,7 @@ DESTDIR="$STAGE" cmake --install "$REPO/dist/cmake" >/dev/null
 for target in "${targets[@]}"; do
   conf="$REPO/packaging/targets/$target.env"
   [ -f "$conf" ] || { echo "unknown target: $target" >&2; exit 1; }
-  unset FORMAT DEPENDS
+  unset FORMAT DEPENDS RECOMMENDS
   # shellcheck disable=SC1090
   . "$conf"
   out="$REPO/dist/$target"
@@ -45,9 +45,12 @@ for target in "${targets[@]}"; do
     command -v rpmbuild >/dev/null 2>&1 || { echo "rpmbuild not found (package rpm-build, or rpm on Debian/Ubuntu)" >&2; exit 1; }
     reqs=""
     for d in "${DEPENDS[@]}"; do reqs+="Requires:       $d"$'\n'; done
-    REQS="${reqs%$'\n'}" POST="$(cat "$REPO/packaging/scripts/postinstall.sh")" \
+    recs=""
+    for d in "${RECOMMENDS[@]}"; do recs+="Recommends:     $d"$'\n'; done
+    REQS="${reqs%$'\n'}" RECS="${recs%$'\n'}" POST="$(cat "$REPO/packaging/scripts/postinstall.sh")" \
     PRE="$(cat "$REPO/packaging/scripts/preremove.sh")" awk '
       $0 == "@REQUIRES@"    { print ENVIRON["REQS"]; next }
+      $0 == "@RECOMMENDS@"  { print ENVIRON["RECS"]; next }
       $0 == "@POSTINSTALL@" { print ENVIRON["POST"]; next }
       $0 == "@PREREMOVE@"   { print ENVIRON["PRE"]; next }
       { print }' "$REPO/packaging/rpm/kosmic.spec" > "$out/kosmic.spec"
@@ -64,9 +67,12 @@ for target in "${targets[@]}"; do
   command -v nfpm >/dev/null 2>&1 || { echo "nfpm not found: https://nfpm.goreleaser.com/install/" >&2; exit 1; }
   deps=""
   for d in "${DEPENDS[@]}"; do deps+="  - \"$d\""$'\n'; done
+  recs=""
+  for d in "${RECOMMENDS[@]}"; do recs+="  - \"$d\""$'\n'; done
   # nfpm expands the environment in most fields but not in a content's src, so that one is filled in here.
-  awk -v deps="${deps%$'\n'}" -v stage="$STAGE" '
+  awk -v deps="${deps%$'\n'}" -v recs="${recs%$'\n'}" -v stage="$STAGE" '
     $0 == "@DEPENDS@" { print deps; next }
+    $0 == "@RECOMMENDS@" { print recs; next }
     { gsub(/\$\{STAGE\}/, stage); print }' "$REPO/packaging/nfpm.yaml" > "$out/nfpm.yaml"
   echo "== $target ($FORMAT)"
   ( cd "$REPO" && nfpm package --config "$out/nfpm.yaml" --packager "$FORMAT" --target "$out/" )
