@@ -911,6 +911,35 @@ if [ "$ACTION" = uninstall ]; then
   exit 0
 fi
 
+# A manual ./install.sh left its own copy under $HOME, and that copy wins over the package's: KWin
+# and Plasma read ~/.local/share before /usr/share, QT_PLUGIN_PATH puts the old plugins first, and
+# a unit in ~/.config/systemd/user hides the package's. The user's configuration stays.
+remove_manual_install() {
+  local found=() p
+  for p in "$HOME/.local/share/kwin/scripts/kosmic-tiling" \
+           "$HOME/.local/share/kwin/effects/kosmic-tiling-anim" \
+           "$HOME/.local/share/kwin/effects/kosmic-focusdim" \
+           "$HOME/.local/share/plasma/plasmoids/$WIDGET_ID" \
+           "$PREFIX/bin/kosmic-stated" "$PREFIX/bin/kosmic-open" "$ENV_D" \
+           "$UNIT_DIR/kosmic-stated.service" "$UNIT_DIR/kosmic-rebuild.service" "$UNIT_DIR/kosmic-rebuild.path" \
+           "$ICON_DIR"/kosmic-tiling*.svg \
+           $(find "$PREFIX/lib" "$PREFIX/lib64" -type f -name 'kosmic-*.so' 2>/dev/null); do
+    [ -e "$p" ] && found+=("$p")
+  done
+  [ "${#found[@]}" -gt 0 ] || return 0
+  local had_env=0
+  [ -e "$ENV_D" ] && had_env=1
+  systemctl --user disable --now kosmic-stated "${REBUILD_UNITS[@]}" 2>/dev/null || true
+  rm -rf "${found[@]}"
+  rmdir "$(dirname "$ENV_D")" 2>/dev/null || true
+  systemctl --user daemon-reload 2>/dev/null || true
+  say "removed ${#found[@]} file(s) a manual ./install.sh had put under $HOME; the package's copy is used now"
+  if [ "$had_env" = 1 ]; then
+    warn "QT_PLUGIN_PATH from that install stays in this session until you log out"
+  fi
+}
+[ "$PACKAGED" = 0 ] || remove_manual_install
+
 # KWin's plugin API has no binary compatibility: after a KWin update old plugins silently fail to load.
 if [ "$PACKAGED" = 0 ] && [ -f "$STATE" ] && [ "$ACTION" = install ]; then
   was="$(sed -n 's/^kwin=//p' "$STATE")"
@@ -955,8 +984,10 @@ runtime_deps_cmd() {
 }
 
 preflight() {
-  local t cmd
-  for t in kpackagetool6 kwriteconfig6 kreadconfig6 busctl awk; do
+  local t cmd tools=(kwriteconfig6 kreadconfig6 busctl awk)
+  # From a package the KPackages are already in place, so kpackagetool6 is not needed.
+  [ "$PACKAGED" = 1 ] || tools=(kpackagetool6 "${tools[@]}")
+  for t in "${tools[@]}"; do
     command -v "$t" >/dev/null 2>&1 || RUNTIME_MISSING+=("$t")
   done
   if [ "${#RUNTIME_MISSING[@]}" -gt 0 ]; then

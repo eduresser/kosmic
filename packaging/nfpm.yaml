@@ -24,10 +24,26 @@ scripts:
   postinstall: packaging/scripts/postinstall.sh
   preremove: packaging/scripts/preremove.sh
 
+# A KWin update rebuilds the plugins inside the same package-manager run: dpkg calls the postinst
+# with `triggered` when anything lands under the KWin headers, and pacman runs the hook below.
+deb:
+  triggers:
+    interest_noawait:
+      - /usr/include/kwin
+
+archlinux:
+  scripts:
+    # pacman runs post_install only on the first install; an upgrade brings new sources to build.
+    postupgrade: packaging/scripts/postinstall.sh
+
 contents:
   - src: ${STAGE}/usr
     dst: /usr
     type: tree
   - src: LICENSE
     dst: /usr/share/doc/kosmic/copyright
+    file_info: {mode: 0644}
+  - src: packaging/arch/kosmic-rebuild.hook
+    dst: /usr/share/libalpm/hooks/kosmic-rebuild.hook
+    packager: archlinux
     file_info: {mode: 0644}

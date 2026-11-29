@@ -10,7 +10,8 @@
 #   tools/package.sh deb arch         the named targets
 #   VERSION=1.1.1 tools/package.sh    an explicit version (default: the VERSION file)
 #
-# Needs cmake and nfpm (https://nfpm.goreleaser.com).
+# Needs cmake, nfpm (https://nfpm.goreleaser.com) for the deb and Arch targets and rpmbuild for the
+# rpm ones: an rpm is built from packaging/rpm/kosmic.spec because nfpm cannot write file triggers.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,7 +19,6 @@ VERSION="${VERSION:-$(head -1 "$REPO/VERSION")}"
 VERSION="${VERSION#v}"
 export VERSION
 
-command -v nfpm >/dev/null 2>&1 || { echo "nfpm not found: https://nfpm.goreleaser.com/install/" >&2; exit 1; }
 command -v cmake >/dev/null 2>&1 || { echo "cmake not found" >&2; exit 1; }
 
 if [ "$#" -gt 0 ]; then targets=("$@"); else
@@ -41,6 +41,27 @@ for target in "${targets[@]}"; do
   out="$REPO/dist/$target"
   rm -rf "$out"; mkdir -p "$out"
 
+  if [ "$FORMAT" = rpm ]; then
+    command -v rpmbuild >/dev/null 2>&1 || { echo "rpmbuild not found (package rpm-build, or rpm on Debian/Ubuntu)" >&2; exit 1; }
+    reqs=""
+    for d in "${DEPENDS[@]}"; do reqs+="Requires:       $d"$'\n'; done
+    REQS="${reqs%$'\n'}" POST="$(cat "$REPO/packaging/scripts/postinstall.sh")" \
+    PRE="$(cat "$REPO/packaging/scripts/preremove.sh")" awk '
+      $0 == "@REQUIRES@"    { print ENVIRON["REQS"]; next }
+      $0 == "@POSTINSTALL@" { print ENVIRON["POST"]; next }
+      $0 == "@PREREMOVE@"   { print ENVIRON["PRE"]; next }
+      { print }' "$REPO/packaging/rpm/kosmic.spec" > "$out/kosmic.spec"
+    echo "== $target (rpm)"
+    rpmbuild -bb --quiet "$out/kosmic.spec" \
+      --define "_topdir $out/rpmbuild" --define "_rpmdir $out" --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" \
+      --define "kosmic_version $VERSION" --define "kosmic_stage $STAGE" --define "kosmic_repo $REPO" \
+      --define "_binary_payload w19.zstdio" --define "__brp_mangle_shebangs %{nil}"
+    rm -rf "$out/rpmbuild"
+    ls "$out"/*.rpm
+    continue
+  fi
+
+  command -v nfpm >/dev/null 2>&1 || { echo "nfpm not found: https://nfpm.goreleaser.com/install/" >&2; exit 1; }
   deps=""
   for d in "${DEPENDS[@]}"; do deps+="  - \"$d\""$'\n'; done
   # nfpm expands the environment in most fields but not in a content's src, so that one is filled in here.

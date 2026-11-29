@@ -1,0 +1,119 @@
+# The distribution packages: built once, then installed on a bare container of each distribution,
+# where the post-install compiles the four C++ components against that distribution's own KWin.
+# tools/ci/package-install-test.sh is the whole test, and runs the same way locally.
+#
+# The weekly run is for the rolling releases: Arch, openSUSE Tumbleweed and Fedora move KWin under
+# a package that has not changed, and a build that breaks should show here before it shows on a
+# user's machine. On a v* release the packages are attached to it once every test has passed.
+
+name: packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  NFPM_VERSION: 2.48.0
+
+jobs:
+  build:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: nfpm and rpmbuild
+        run: |
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin nfpm
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm
+      - name: tools/package.sh
+        run: |
+          if [ "${{ github.event_name }}" = release ]; then export VERSION="${{ github.event.release.tag_name }}"; fi
+          tools/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            dist/*/*.deb
+            dist/*/*.rpm
+            dist/*/*.pkg.tar.zst
+
+  # Install, compile on the target, kosmic-setup and --uninstall as a user, a simulated KWin update
+  # through the package manager's own trigger, and removal.
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [neon, ubuntu, fedora, opensuse, arch]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - run: tools/ci/package-install-test.sh ${{ matrix.distro }}
+
+  # Below KWin 6.5 kosmic-outline cannot build, so the package manager has to refuse the package.
+  refuse:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [debian13, ubuntu2404]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - run: tools/ci/package-install-test.sh ${{ matrix.distro }} refuse
+
+  # The flake is the NixOS package: against the pinned nixpkgs and against nixos-unstable, the
+  # rolling channel, where a KWin bump lands first.
+  nix:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nixpkgs: [pinned, unstable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - name: nix build .#kosmic
+        run: |
+          args=()
+          [ "${{ matrix.nixpkgs }}" = unstable ] && args=(--override-input nixpkgs github:NixOS/nixpkgs/nixos-unstable)
+          nix build .#kosmic "${args[@]}" -L
+          ls result/lib/qt-6/plugins/kwin/plugins/
+
+  publish:
+    if: github.event_name == 'release'
+    needs: [install, refuse]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - name: Attach the packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          (cd dist && sha256sum ./*/* > SHA256SUMS)
+          gh release upload "$TAG" dist/*/* dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

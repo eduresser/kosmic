@@ -3,7 +3,9 @@
 # installs them under /usr. A distribution package cannot ship them as binaries: KWin loads a
 # plugin only when it was built for exactly its own major.minor.patch (KWIN_PLUGIN_VERSION_STRING
 # is part of the plugin's interface id), and every KWin update changes that. So the package carries
-# the sources and this script, and runs it when it is installed and again when KWin changes.
+# the sources and this script, and runs it when it is installed or upgraded and again when KWin
+# changes: from the package manager's own trigger (dpkg trigger, rpm file trigger, pacman hook) on
+# the KWin headers, and from kosmic-rebuild.path/.service as the net for everything else.
 #
 #   kosmic-rebuild            build if KWin changed since the last build
 #   kosmic-rebuild --force    build regardless
@@ -33,6 +35,13 @@ warn() { echo "kosmic-rebuild: $*" >&2; }
 
 if [ "$(id -u)" != 0 ]; then warn "needs root"; exit 1; fi
 
+# The package manager's trigger and the path unit can fire for the same update.
+mkdir -p "$STATE"
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$STATE/lock"
+  flock 9
+fi
+
 remove_built() {
   [ -f "$STATE/manifest" ] || return 0
   while IFS= read -r f; do [ -n "$f" ] && rm -f "$f"; done < "$STATE/manifest"
@@ -42,6 +51,7 @@ remove_built() {
 if [ "$REMOVE" = 1 ]; then
   remove_built
   rm -rf "$BUILD"
+  rm -f "$STATE/lock"
   rmdir "$STATE" /var/cache/kosmic 2>/dev/null || true
   exit 0
 fi
@@ -74,7 +84,9 @@ if [ "$major" -lt 6 ] || { [ "$major" = 6 ] && [ "$minor" -lt 5 ]; }; then
   exit 0
 fi
 
-if [ "$FORCE" = 0 ] && [ -f "$STATE/built-for" ] && [ "$(cat "$STATE/built-for")" = "$kwin" ] && [ -s "$STATE/manifest" ]; then
+# Built for this KWin *and* these sources: upgrading KOSMIC alone has to rebuild too.
+stamp="kwin=$kwin kosmic=$(head -1 "$SRC/VERSION" 2>/dev/null)"
+if [ "$FORCE" = 0 ] && [ -f "$STATE/built-for" ] && [ "$(cat "$STATE/built-for")" = "$stamp" ] && [ -s "$STATE/manifest" ]; then
   exit 0
 fi
 
@@ -114,7 +126,7 @@ for comp in stated chordhold outline swipe; do
 done
 
 mv "$STATE/manifest.new" "$STATE/manifest"
-printf '%s\n' "$kwin" > "$STATE/built-for"
+printf '%s\n' "$stamp" > "$STATE/built-for"
 command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload >/dev/null 2>&1 || true
 
 if [ -n "$failed" ]; then

@@ -45,7 +45,15 @@ case "${1:-}" in
     [ -z "$left" ] && ok "removing the package removed what it built" || bad "left behind: $left"
     ;;
   user)
-    out="$(kosmic-setup 2>&1)" && ok "kosmic-setup" || bad "kosmic-setup failed"
+    # What a manual ./install.sh leaves under $HOME shadows the package, so kosmic-setup removes it.
+    manual=("$HOME/.local/share/kwin/scripts/kosmic-tiling/metadata.json"
+            "$HOME/.local/lib/qt6/plugins/kwin/plugins/kosmic-outline.so"
+            "$HOME/.local/bin/kosmic-stated" "$HOME/.config/environment.d/10-kosmic.conf"
+            "$HOME/.config/systemd/user/kosmic-rebuild.path")
+    for f in "${manual[@]}"; do mkdir -p "$(dirname "$f")" && : > "$f"; done
+    out="$(kosmic-setup 2>&1)" && ok "kosmic-setup" || { bad "kosmic-setup failed"; printf '%s\n' "$out"; }
+    left=""; for f in "${manual[@]}"; do [ -e "$f" ] && left+=" $f"; done
+    [ -z "$left" ] && ok "a manual install's copy under \$HOME removed" || bad "manual install left:$left"
     printf '%s' "$out" | grep -q "Installed without part of the compiled half" \
       && bad "kosmic-setup reports compiled components missing" || ok "kosmic-setup sees every compiled component"
     for p in chordhold outline swipe; do

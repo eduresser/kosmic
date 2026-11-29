@@ -137,12 +137,14 @@ kosmic-setup
 KWin loads a plugin only if it was built for exactly its own version (`KWIN_PLUGIN_VERSION_STRING`
 is part of the plugin's interface id), and every KWin update changes that, so the compiled components
 cannot be shipped as binaries. The package carries their sources and `kosmic-rebuild`, which compiles
-them against the KWin on the machine:
+them against the KWin on the machine, the way DKMS does for kernel modules:
 
-- when the package is installed, from its post-install script;
-- whenever KWin changes, from `kosmic-rebuild.path`, a systemd unit that watches `/usr/bin/kwin_wayland`
-  and the KWin headers, and waits for the package manager to finish before it builds;
-- at every boot, as a net, because the build is skipped when nothing has changed.
+- when the package is installed or upgraded, from its post-install script;
+- whenever KWin is updated, **inside the same update**, from the package manager's own trigger on
+  KWin's headers: a dpkg trigger on Debian and Ubuntu, an rpm file trigger on Fedora and openSUSE, a
+  pacman hook on Arch. On a rolling release this is what keeps the plugins in step with KWin;
+- as a net, from `kosmic-rebuild.path`, a systemd unit that watches `/usr/bin/kwin_wayland`, and from
+  `kosmic-rebuild.service` at every boot. Both skip the build when nothing has changed.
 
 The package therefore depends on the KWin development headers and a C++ toolchain, which the package
 manager installs with it. A build takes about half a minute and never fails the install: if it cannot
@@ -151,20 +153,28 @@ plugins. `sudo kosmic-rebuild --force` builds again by hand. After a rebuild, lo
 KWin loads the new plugins. Removing the package removes what it built.
 
 KWin 6.5 or later is required, because `kosmic-outline` needs `OutlinedBorderItem`, which KWin gained
-in 6.5. The package refuses to install on an older KWin, which is what Debian 13, Ubuntu 25.10 and
-every Plasma 5 distribution ship; use `./install.sh` there, which builds whatever that KWin allows.
+in 6.5. The package refuses to install on an older KWin, which is what Debian 13 and every Plasma 5
+distribution (Debian 12, Ubuntu 24.04) ship; use `./install.sh` there, which builds whatever that KWin
+allows.
 
 A package cannot write into anybody's home, so `kosmic-setup` does that part: it enables the
 components in `kwinrc`, rebinds the KDE shortcuts that collide, writes the launcher shortcuts, starts
 `kosmic-stated` and adds the panel widget. It is the same script as `install.sh`, in the mode that
-leaves alone what the package installed. It refuses to run as root. Log out and back in afterwards.
+leaves alone what the package installed. It refuses to run as root. If `./install.sh` was used
+before, `kosmic-setup` removes the copy it put under `~/.local`, which would otherwise win over the
+package's, and keeps the configuration. Log out and back in afterwards.
 `kosmic-setup --uninstall` removes the user's configuration, and the package manager removes the files.
 
-`tools/package.sh [target...]` builds the packages locally and needs `cmake` and
-[`nfpm`](https://nfpm.goreleaser.com); the targets are the files in `packaging/targets/`, which differ
-only in the package format and the names of the dependencies. `tools/check-package.sh` is what the
-release workflow runs in a bare container per distribution: after the install, as a user, and after
-the package is removed.
+`tools/package.sh [target...]` builds the packages locally and needs `cmake`,
+[`nfpm`](https://nfpm.goreleaser.com) for the deb and Arch packages and `rpmbuild` for the rpm ones
+(from `packaging/rpm/kosmic.spec`, since nfpm cannot write file triggers); the targets are the files
+in `packaging/targets/`, which differ only in the package format and the names of the dependencies.
+`tools/ci/package-install-test.sh <distro>` installs one on a bare container of that distribution
+(podman or docker), compiles there, runs `kosmic-setup` and `--uninstall` as a user, simulates a KWin
+update through the package manager and removes the package. The `packages` workflow runs it for KDE
+Neon, Ubuntu 26.04, Fedora, openSUSE Tumbleweed and Arch on every pull request and weekly, so a KWin
+update on a rolling release that breaks the build shows there first, and attaches the packages to
+each `v*` release.
 
 ### On NixOS
 
