@@ -7,9 +7,7 @@ const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
 const {
     VERTICAL, isMapped,
     newGroup, newMapped, addWindow, node, appendChild, measure, preOrder,
-    TILED_TOP, TILED_BOTTOM, TILED_LEFT, TILED_RIGHT,
-    TILED_TOP_LEFT, TILED_TOP_RIGHT, TILED_BOTTOM_LEFT, TILED_BOTTOM_RIGHT,
-    cornerGeometry, floatingSize,
+    floatingSize,
     newWorkspace, findMapped, floatingIndex, mapFloating, unmapFloating,
     toggleFloatingWindow, setTilingEnabled,
 } = core;
@@ -17,66 +15,6 @@ const {
 const WORK = { x: 0, y: 0, w: 2000, h: 1000 };
 const GAPS = { outer: 8, inner: 8 };
 const mk = (ref) => node(newMapped(ref));
-
-{
-    const left = cornerGeometry(TILED_LEFT, WORK, GAPS);
-    const right = cornerGeometry(TILED_RIGHT, WORK, GAPS);
-
-    // Same seam rule as the tiling layout, so a snapped pair and a tiled pair look identical.
-    const seam = right.x - (left.x + left.w);
-    assert.strictEqual(seam, GAPS.inner, 'two snapped halves are one inner gap apart');
-
-    assert.strictEqual(left.x - WORK.x, GAPS.inner);
-    assert.strictEqual((WORK.x + WORK.w) - (right.x + right.w), GAPS.inner);
-    assert.strictEqual(left.w, right.w, 'the halves are the same width');
-    assert.strictEqual(left.h, right.h);
-    assert.strictEqual(left.y, WORK.y + GAPS.inner, 'a left half is full height');
-    assert.strictEqual(left.h, WORK.h - GAPS.inner * 2);
-}
-
-{
-    const top = cornerGeometry(TILED_TOP, WORK, GAPS);
-    const bottom = cornerGeometry(TILED_BOTTOM, WORK, GAPS);
-    const seam = bottom.y - (top.y + top.h);
-    assert.strictEqual(seam, GAPS.inner, 'the horizontal seam matches too');
-    assert.strictEqual(top.w, WORK.w - GAPS.inner * 2, 'a top half is full width');
-    assert.strictEqual(top.x, bottom.x);
-}
-
-{
-    const tl = cornerGeometry(TILED_TOP_LEFT, WORK, GAPS);
-    const tr = cornerGeometry(TILED_TOP_RIGHT, WORK, GAPS);
-    const bl = cornerGeometry(TILED_BOTTOM_LEFT, WORK, GAPS);
-    const br = cornerGeometry(TILED_BOTTOM_RIGHT, WORK, GAPS);
-
-    assert.strictEqual(tr.x - (tl.x + tl.w), GAPS.inner, 'top seam');
-    assert.strictEqual(br.x - (bl.x + bl.w), GAPS.inner, 'bottom seam');
-    assert.strictEqual(bl.y - (tl.y + tl.h), GAPS.inner, 'left seam');
-    assert.strictEqual(br.y - (tr.y + tr.h), GAPS.inner, 'right seam');
-
-    for (const [name, r] of [['tl', tl], ['tr', tr], ['bl', bl], ['br', br]]) {
-        assert.strictEqual(r.w, tl.w, `${name} is the same width as the others`);
-        assert.strictEqual(r.h, tl.h, `${name} is the same height`);
-        assert.ok(r.x >= WORK.x && r.y >= WORK.y, `${name} starts inside the work area`);
-        assert.ok(r.x + r.w <= WORK.x + WORK.w, `${name} ends inside it`);
-        assert.ok(r.y + r.h <= WORK.y + WORK.h);
-    }
-
-    assert.strictEqual(tl.w, cornerGeometry(TILED_LEFT, WORK, GAPS).w, 'a corner is half-width');
-    assert.strictEqual(tl.h, cornerGeometry(TILED_TOP, WORK, GAPS).h, 'and half-height');
-}
-
-{
-    const off = { x: 100, y: 50, w: 2000, h: 1000 };
-    const a = cornerGeometry(TILED_TOP_RIGHT, WORK, GAPS);
-    const b = cornerGeometry(TILED_TOP_RIGHT, off, GAPS);
-    assert.strictEqual(b.x - a.x, 100);
-    assert.strictEqual(b.y - a.y, 50);
-    assert.strictEqual(b.w, a.w);
-    assert.strictEqual(b.h, a.h);
-}
-
-assert.strictEqual(cornerGeometry('nonsense', WORK, GAPS), null);
 
 {
     const s = floatingSize({ w: 1900, h: 950 }, WORK, { w: 320, h: 240 }, null);

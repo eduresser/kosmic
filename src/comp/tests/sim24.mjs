@@ -9,7 +9,7 @@ const {
     VERTICAL, LEFT, RIGHT, UP, DOWN,
     newGroup, newMapped, addWindow, isMapped, isGroup, dataLen,
     node, appendChild, preOrder, measure, indexIn,
-    isStack, convertToStack, stackAdd, stackSetActive, stackCycle,
+    isStack, convertToStack, stackAdd, stackSetActive,
     handleStackMove, STACK_HANDLED, STACK_MOVE_OUT, STACK_DEFAULT,
     toggleStacking, moveCurrentNode, MOVE_DONE,
 } = core;
@@ -65,18 +65,6 @@ function stackOf(refs) {
     stackSetActive(n.data, 99);
     assert.strictEqual(n.data.active, 2, 'an out-of-range index is clamped, not stored');
     assert.strictEqual(n.data.ref, 'c');
-}
-
-// Clamped rather than wrapped: running off the end is what ejects.
-{
-    const n = stackOf(['a', 'b', 'c']);
-    assert.ok(stackCycle(n.data, 1));
-    assert.strictEqual(n.data.ref, 'b');
-    assert.ok(stackCycle(n.data, 1));
-    assert.strictEqual(n.data.ref, 'c');
-    assert.strictEqual(stackCycle(n.data, 1), false, 'no wrap past the end');
-    assert.strictEqual(n.data.ref, 'c', 'and the active window did not move');
-    assert.strictEqual(stackCycle(n.data, -5), false, 'nor past the start');
 }
 
 {

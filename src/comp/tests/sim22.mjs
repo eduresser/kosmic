@@ -13,7 +13,7 @@ const {
     MOUSE_ANIMATION_DELAY, INITIAL_MOUSE_ANIMATION_DELAY,
     ZONE_GROUP_EDGE, ZONE_GROUP_INTERIOR, ZONE_WINDOW_SPLIT, ZONE_WINDOW_STACK,
     ZONE_INITIAL_PLACEHOLDER,
-    zoneAt, nodeUnder, dropWindow, dwellElapsed, zonesEqual,
+    zoneAt, dropWindow, zonesEqual,
 } = core;
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -43,25 +43,6 @@ function row(n) {
     }
     measure(root, AREA, GAPS);
     return root;
-}
-
-{
-    const root = row(2);
-    const mid0 = root.children[0].data.geo;
-    const p = { x: mid0.x + mid0.w / 2, y: mid0.y + mid0.h / 2 };
-    assert.strictEqual(nodeUnder(root, p), root.children[0], 'the pointer lands on the window');
-}
-
-// A group holding a drop zone stops the descent, so a live layout does not chase the pointer.
-{
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    appendChild(root, mk('w0'));
-    appendChild(root, node(newPlaceholder('ph', DROP_ZONE, { x: 0, y: 0, w: 100, h: 100 })));
-    measure(root, AREA, GAPS);
-
-    const g = root.children[0].data.geo;
-    const p = { x: g.x + g.w / 2, y: g.y + g.h / 2 };
-    assert.strictEqual(nodeUnder(root, p), root, 'the descent stopped at the group');
 }
 
 {
@@ -202,13 +183,6 @@ function row(n) {
     assert.strictEqual(z.dir, LEFT, 'and the fraction is what decides');
 }
 
-assert.strictEqual(dwellElapsed(null, 0, MOUSE_ANIMATION_DELAY), false, 'exactly at the delay is not past it');
-assert.strictEqual(dwellElapsed(null, 0, MOUSE_ANIMATION_DELAY + 1), true);
-assert.strictEqual(
-    dwellElapsed({ kind: ZONE_INITIAL_PLACEHOLDER }, 0, MOUSE_ANIMATION_DELAY + 1), false,
-    'leaving your own placeholder is slower than any other move');
-assert.strictEqual(
-    dwellElapsed({ kind: ZONE_INITIAL_PLACEHOLDER }, 0, INITIAL_MOUSE_ANIMATION_DELAY + 1), true);
 assert.ok(INITIAL_MOUSE_ANIMATION_DELAY > MOUSE_ANIMATION_DELAY);
 
 {

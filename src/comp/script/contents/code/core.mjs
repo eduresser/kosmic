@@ -568,25 +568,6 @@ function hasDropZoneChild(n) {
     return n.children.some((c) => isPlaceholder(c.data) && c.data.type === DROP_ZONE);
 }
 
-// Stops at a group already holding a drop zone, as upstream: aiming at a window moves it, so a
-// live layout would otherwise chase the pointer.
-export function nodeUnder(root, p) {
-    let result = null;
-    let lookup = root;
-    while (lookup) {
-        if (contains(lookup.data.geo, p)) result = lookup;
-        const current = lookup;
-        lookup = null;
-        if (result && isGroup(current.data)) {
-            if (hasDropZoneChild(current)) break;
-            for (const child of current.children) {
-                if (contains(child.data.geo, p)) { lookup = child; break; }
-            }
-        }
-    }
-    return result;
-}
-
 // Carved left, top, right, bottom, so the bands are not symmetric: the top spans the width left
 // narrowed, and a corner belongs to the band carved first.
 function edgeBands(geo, held) {
@@ -685,15 +666,6 @@ export function zoneAt(root, p, held) {
     return windowZone(target, n.data.geo, p);
 }
 
-// Leaving the dragged window's own placeholder is slower, so a twitch at drag start does not
-// tear the layout apart.
-export function dwellElapsed(heldZone, since, now) {
-    const delay = heldZone && heldZone.kind === ZONE_INITIAL_PLACEHOLDER
-        ? INITIAL_MOUSE_ANIMATION_DELAY
-        : MOUSE_ANIMATION_DELAY;
-    return (now - since) > delay;
-}
-
 export function dropWindow(root, incoming, zone, outputSize) {
     if (!zone) return { root: mapToTree(root, incoming, null, null, outputSize), target: incoming };
 
@@ -753,41 +725,6 @@ export function dropWindow(root, incoming, zone, outputSize) {
             break;
     }
     return { root: mapToTree(root, incoming, null, null, outputSize), target: incoming };
-}
-
-// Only the inner gap applies: `inner` on an outside edge, `inner / 2` either side of the midline,
-// so a snapped seam equals a tiled one.
-export const TILED_TOP = "top", TILED_BOTTOM = "bottom";
-export const TILED_LEFT = "left", TILED_RIGHT = "right";
-export const TILED_TOP_LEFT = "top-left", TILED_TOP_RIGHT = "top-right";
-export const TILED_BOTTOM_LEFT = "bottom-left", TILED_BOTTOM_RIGHT = "bottom-right";
-
-export function cornerGeometry(corner, work, gaps) {
-    const g = gaps.inner;
-    const halfW = idiv(work.w, 2), halfH = idiv(work.h, 2);
-    const near = g, mid = idiv(g, 2);
-    const shrinkHalf = idiv(g * 3, 2);
-
-    const left = work.x + near;
-    const right = work.x + halfW + mid;
-    const top = work.y + near;
-    const bottom = work.y + halfH + mid;
-    const fullW = work.w - near * 2;
-    const fullH = work.h - near * 2;
-    const halfWidth = halfW - shrinkHalf;
-    const halfHeight = halfH - shrinkHalf;
-
-    switch (corner) {
-        case TILED_TOP:          return { x: left,  y: top,    w: fullW,     h: halfHeight };
-        case TILED_BOTTOM:       return { x: left,  y: bottom, w: fullW,     h: halfHeight };
-        case TILED_LEFT:         return { x: left,  y: top,    w: halfWidth, h: fullH };
-        case TILED_RIGHT:        return { x: right, y: top,    w: halfWidth, h: fullH };
-        case TILED_TOP_LEFT:     return { x: left,  y: top,    w: halfWidth, h: halfHeight };
-        case TILED_TOP_RIGHT:    return { x: right, y: top,    w: halfWidth, h: halfHeight };
-        case TILED_BOTTOM_LEFT:  return { x: left,  y: bottom, w: halfWidth, h: halfHeight };
-        case TILED_BOTTOM_RIGHT: return { x: right, y: bottom, w: halfWidth, h: halfHeight };
-        default: return null;
-    }
 }
 
 // A zero in min or max means "unset" upstream and is ignored.
@@ -912,15 +849,6 @@ export function stackAdd(d, refs, idx) {
 export function stackSetActive(d, idx) {
     d.active = idx;
     syncActive(d);
-}
-
-// Clamped, not wrapped: running off the end ejects a window (handle_move), so wrapping would hide that.
-export function stackCycle(d, step) {
-    const next = d.active + step;
-    if (next < 0 || next >= d.windows.length) return false;
-    d.active = next;
-    syncActive(d);
-    return true;
 }
 
 export const STACK_HANDLED = "handled", STACK_MOVE_OUT = "move-out", STACK_DEFAULT = "default";
