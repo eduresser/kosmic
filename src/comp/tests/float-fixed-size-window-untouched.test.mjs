@@ -11,4 +11,3 @@ w.settle({ n: 3, step: 1600 });
 console.log('fixed-size:', show(fixed), ' tiled:', show(tiled));
 assert.deepEqual(fixed._g, geo, 'a fixed-size window is never touched');
 assert.equal(tiled._g.width, 1584, 'and takes no slot from the tree');
-console.log('OK sim8');

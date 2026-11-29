@@ -158,4 +158,3 @@ function wsWithTiled(n) {
         'tiling came back on and put the windows where they were: ' + show([p, q]));
 }
 
-console.log('sim23 ok');

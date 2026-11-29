@@ -126,4 +126,3 @@ async function world(n) {
   assert.ok(near(p._g, after.get(p)) && near(q._g, after.get(q)), 'a second end trades nothing: ' + w.list());
 }
 
-console.log('sim41 ok');

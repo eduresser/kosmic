@@ -107,4 +107,3 @@ assert.ok(!same(g(d), g(mate)), 'no window shares a rect any more');
 assert.ok(!d.noBorder && !mate.noBorder, 'decorations are back');
 assert.equal(anyOverlap([b, c, d], 1), null, 'no overlap after dissolve: ' + show([b, c, d]));
 
-console.log('sim9 ok');

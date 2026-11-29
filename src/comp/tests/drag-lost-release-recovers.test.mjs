@@ -36,4 +36,3 @@ assert.ok(same(g(a), g(b)), 'moveResizedChanged alone ends the drag: dropped on 
 settle();
 assert.ok(same(g(a), g(b)), 'and stay stacked: ' + show([a, b]));
 
-console.log('sim12 ok');

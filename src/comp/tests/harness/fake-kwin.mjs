@@ -1,5 +1,5 @@
 // A fake KWin for the tiler: one generic Qt client, a workspace, the main.qml surface, and the oracles
-// the sims share. Not a sim itself: tools/test.sh only globs tests/*.mjs.
+// the sims share. Not a sim itself: tools/test.sh only globs tests/*.test.mjs.
 import assert from 'node:assert';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

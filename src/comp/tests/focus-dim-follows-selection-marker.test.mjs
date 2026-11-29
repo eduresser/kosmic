@@ -327,4 +327,3 @@ console.log('11 idempotent: ok');
 }
 console.log('12 reconfigure: ok');
 
-console.log('sim30 ok');

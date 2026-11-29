@@ -125,4 +125,3 @@ const full = (w) => Math.round(w._g.x) === 8 && Math.round(w._g.width) === 1584;
   assert.notEqual(a.desktops[0].id, b.desktops[0].id, 'a left the workspace');
 }
 
-console.log('OK sim6');

@@ -50,4 +50,3 @@ settle();
 console.log('soltou:', show(list));
 assert.equal(uncovered(list).length, 0, 'and no empty space after the drop: ' + show(list));
 
-console.log('sim16 ok');

@@ -259,5 +259,5 @@ for (const e of bindings.concat(additions)) {
     assert.deepStrictEqual(mods, ordered, `${e.chord} has its modifiers out of KWin's order`);
 }
 
-console.log(`sim26 ok (${inScope.length} upstream bindings in scope, `
+console.log(`ok (${inScope.length} upstream bindings in scope, `
     + `${bindings.length} in the file, ${additions.length} additions)`);

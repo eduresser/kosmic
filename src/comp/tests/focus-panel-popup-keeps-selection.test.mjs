@@ -111,4 +111,3 @@ const js = JSON.stringify;
   assert.deepEqual(mark.rect, rectOf(q._g), 'a window that complied is hugged by its slot alone');
 }
 
-console.log('sim32 ok');

@@ -74,4 +74,3 @@ for (let i = 0; i < 2; i++) {
   ys.push(s._g.y);
 }
 assert.ok(ys[0] < ys[1], '5 one row further each time: ' + ys);
-console.log('OK sim38');

@@ -79,4 +79,3 @@ drain();
 P.action('new-workspace-floating');
 P.action('publish-state');
 assert.deepStrictEqual(published, [true], 'a space that exists outranks the default');
-console.log('sim31 ok');

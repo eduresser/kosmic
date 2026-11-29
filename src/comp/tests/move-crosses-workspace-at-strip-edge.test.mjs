@@ -83,4 +83,3 @@ const world = () => createWorld(process.argv, { dynamic: true, announceDesktop: 
   assert.ok(same(c._g, LEFT) && same(d._g, RIGHT), 'the destination splits in halves: ' + show([c, d]));
 }
 
-console.log('OK sim5');

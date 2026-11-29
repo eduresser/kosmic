@@ -47,4 +47,3 @@ console.log('3 end:', show([x, y]));
 assert.ok(['x', 'y', 'width', 'height'].every((k) => Math.abs(x._g[k] - slot[k]) <= 1),
   'a window that has moved since it refused is asked again, and put back: ' + show([x, y]));
 assert.deepEqual(gaps(), [], 'and its slot is not left showing the wallpaper: ' + show([x, y]));
-console.log('sim29 ok');

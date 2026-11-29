@@ -268,7 +268,7 @@ function row(n) {
     checkTree(r.root, 'drop with no zone');
 }
 
-// A stack is a kind of leaf, so a stack drop adds no node; sim24 covers the stack model.
+// A stack is a kind of leaf, so a stack drop adds no node; stack-move-tabs-or-ejects covers the stack model.
 {
     const root = row(2);
     const w0 = root.children[0];
@@ -291,4 +291,3 @@ function row(n) {
     assert.ok(zonesEqual(null, null));
 }
 
-console.log('sim22 ok');

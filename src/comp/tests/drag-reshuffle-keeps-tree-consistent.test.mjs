@@ -91,4 +91,3 @@ for (let i = 0; i < 20; i++) {
   check('after the first drag finally ends');
   inLayout('after interleaved drags');
 }
-console.log('sim28 ok');

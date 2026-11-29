@@ -151,4 +151,3 @@ assert.strictEqual(k.desks.length, 3, 'which stays, because it is being stood on
 k.go('workspace-prev');
 assert.strictEqual(k.desks.length, 2, 'and goes once it is left for good');
 
-console.log('sim33 ok');

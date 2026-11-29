@@ -331,10 +331,10 @@ qdbus org.kde.KWin /KWin reconfigure
 
 ```sh
 tools/test.sh                              # everything below
-node src/comp/tests/sim13.mjs src/comp/script/contents/code/kosmic-tiling.mjs keybindings.json
+node src/comp/tests/drag-live-preview-matches-drop.test.mjs src/comp/script/contents/code/kosmic-tiling.mjs keybindings.json
 ```
 
-The suite runs 37 simulators against the tiler with fake windows, loads every module through the
+The suite runs 33 simulators against the tiler with fake windows, loads every module through the
 real QJSEngine the way KWin does, lints the applet's QML, checks both effect dialogs, verifies the
 keymap against COSMIC's `keybindings.ron`, checks that every default in `settings.json` still
 matches the ones restated in C++ and in the applet, asserts the D-Bus interface names on both ends

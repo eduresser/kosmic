@@ -246,4 +246,3 @@ function rowOf(...leaves) {
     assert.strictEqual(configures.length, 3, 'and measures as one window');
 }
 
-console.log('sim24 ok');

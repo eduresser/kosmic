@@ -40,4 +40,4 @@ for (const n of [2, 3, 4]) for (const merged of [2, 3, 4].filter((m) => m <= n))
   }
 }
 assert.ok(lone >= 80, 'the matrix should end with one window many times over, got ' + lone);
-console.log(`sim10 ok (${lone} close orders)`);
+console.log(`ok (${lone} close orders)`);

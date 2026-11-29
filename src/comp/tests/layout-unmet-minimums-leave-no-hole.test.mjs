@@ -36,4 +36,3 @@ for (const [name, mins] of cases) {
   w.closeAll();
   settle();
 }
-console.log('OK sim37');

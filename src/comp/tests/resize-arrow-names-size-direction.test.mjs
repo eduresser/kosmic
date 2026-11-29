@@ -203,4 +203,3 @@ const settle = (n = 2) => W.settle({ n });
   assert.notEqual(ws.activeWindow, was, '5 the arrows went back to moving focus');
 }
 
-console.log('sim34 ok');

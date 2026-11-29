@@ -215,4 +215,3 @@ const rowOf = (n, orientation, length) => row(n, {
     assert.strictEqual(windows.length, 4, 'no window was lost or duplicated along the way');
 }
 
-console.log('sim21 ok');

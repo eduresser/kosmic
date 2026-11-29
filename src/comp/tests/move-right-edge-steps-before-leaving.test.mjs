@@ -39,4 +39,3 @@ assert.equal(desks.length, before + 1, '5 to a workspace made for it');
 assert.equal(deskOf(y), deskOf(x), '5 and nobody else does');
 assert.ok(x._g.x < y._g.x && x._g.y === y._g.y, '5 what is left stays side by side: ' + show([x, y]));
 assert.equal(Math.round(z._g.width), W.area.width - 16, '5 z fills its new workspace');
-console.log('OK sim40');

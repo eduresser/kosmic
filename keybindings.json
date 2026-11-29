@@ -1,7 +1,7 @@
 {
   "_doc": [
     "KOSMIC's keymap: the single source of truth for every shortcut it owns, playing the role",
-    "cosmic-comp's data/keybindings.ron plays. tests/sim26.mjs checks it against a verbatim",
+    "cosmic-comp's data/keybindings.ron plays. tests/keymap-matches-cosmic-bindings.test.mjs checks it against a verbatim",
     "copy of that file, so a chord upstream adds or moves fails the test suite instead of",
     "drifting.",
     "",
@@ -9,7 +9,7 @@
     "  tools/gen.mjs    writes the keymap module the script imports, the chord table the",
     "                   chordhold plugin watches, and the list of names install.sh has to",
     "                   silence in kglobalshortcutsrc",
-    "  tests/sim26.mjs  verifies the whole thing against keybindings.ron",
+    "  tests/keymap-matches-cosmic-bindings.test.mjs  verifies the whole thing against keybindings.ron",
     "",
     "Unlike COSMIC's .ron, this is not editable at runtime: cosmic-settings rewrites that one,",
     "while this is read before the script ever loads. Edit it, run `node tools/gen.mjs`, then",
@@ -739,11 +739,11 @@
   ],
   "_additions_doc": [
     "Not in COSMIC's keymap. Each needs a reason here, or it is drift rather than a decision.",
-    "sim26 asserts none of these collide with a chord COSMIC uses in the window-management set."
+    "keymap-matches-cosmic-bindings asserts none of these collide with a chord COSMIC uses in the window-management set."
   ],
   "_divergences_doc": [
     "Chords COSMIC binds that this file deliberately does not answer. Window management only --",
-    "what is out of scope entirely is filtered in sim26, which also requires every chord listed",
+    "what is out of scope entirely is filtered in keymap-matches-cosmic-bindings, which also requires every chord listed",
     "here to be one COSMIC actually has and to be bound nowhere in this file.",
     "A chord simply missing is a bug; a chord listed here is a decision with its reason beside it."
   ],

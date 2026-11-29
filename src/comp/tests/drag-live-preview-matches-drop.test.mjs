@@ -219,4 +219,3 @@ assert.equal(shown[shown.length - 1], null, 'and must be taken down on release')
   assert.ok(same(g(y), ySlot), 'dropped back on its own slot, y is asked again and takes it: ' + show(y));
 }
 
-console.log('sim14 ok');

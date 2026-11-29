@@ -60,4 +60,3 @@ settle();
 console.log('soltou:', show([a, b]));
 assert.ok(!same(g(a), g(b)), 'the two ended up in slots of their own: ' + show([a, b]));
 
-console.log('sim15 ok');

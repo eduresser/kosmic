@@ -156,4 +156,3 @@ for (const x of onDesk().slice(0, 3)) {
     'with a window selected again, left at the edge still crosses: ' + show(onDesk()));
 }
 
-console.log('sim27 ok');

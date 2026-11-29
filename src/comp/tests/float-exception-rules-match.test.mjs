@@ -115,4 +115,3 @@ assert.strictEqual(isDialog({ maxSize: { w: 400, h: 300 } }), false);
     assert.strictEqual(ex.length, expanded, 'and every title became a rule');
 }
 
-console.log('sim25 ok');

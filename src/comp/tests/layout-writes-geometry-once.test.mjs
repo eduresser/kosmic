@@ -50,4 +50,3 @@ import { createWorld, show } from './harness/fake-kwin.mjs';
   assert.equal(per.a, undefined, 'a, already in place, is not rewritten: ' + JSON.stringify(per));
 }
 
-console.log('OK sim7');
