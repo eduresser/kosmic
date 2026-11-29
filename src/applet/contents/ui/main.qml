@@ -257,28 +257,35 @@ PlasmoidItem {
     }
 
 
-    function readOutline() {
-        exec.run("for k in Thickness FallbackRadius Color; do echo \"$k=$(kreadconfig6 --file kwinrc --group " +
-                 root.outlineGroup + " --key $k)\"; done",
+    // One shell round trip for every key; kreadconfig6 because only it applies the XDG merge.
+    function readKeys(file, group, keys, callback) {
+        exec.run("for k in " + keys.join(" ") + "; do echo \"$k=$(kreadconfig6 --file " + file +
+                 " --group " + group + " --key $k)\"; done",
                  function (ok, out) {
                      if (!ok) return
+                     const got = {}
                      for (const line of out.split("\n")) {
                          const at = line.indexOf("=")
-                         if (at < 0) continue
-                         const k = line.slice(0, at), v = line.slice(at + 1).trim()
-                         if (k === "Thickness") {
-                             const n = parseInt(v, 10)
-                             // The plugin's default, not 0: an unset key reads empty and a 0px line looks like the hint being off.
-                             root.hintThickness = isNaN(n) || n < 1 ? 3 : n
-                         } else if (k === "FallbackRadius") {
-                             const r = parseInt(v, 10)
-                             // 0 is a real answer (a square line); only a non-number falls back.
-                             root.hintRadius = isNaN(r) || r < 0 ? 4 : r
-                         } else if (k === "Color") {
-                             root.hintColor = v
-                         }
+                         if (at >= 0) got[line.slice(0, at)] = line.slice(at + 1)
                      }
+                     callback(got)
                  })
+    }
+
+    function readOutline() {
+        readKeys("kwinrc", root.outlineGroup, ["Thickness", "FallbackRadius", "Color"], function (got) {
+            if (got.Thickness !== undefined) {
+                const n = parseInt(got.Thickness.trim(), 10)
+                // The plugin's default, not 0: an unset key reads empty and a 0px line looks like the hint being off.
+                root.hintThickness = isNaN(n) || n < 1 ? 3 : n
+            }
+            if (got.FallbackRadius !== undefined) {
+                const r = parseInt(got.FallbackRadius.trim(), 10)
+                // 0 is a real answer (a square line); only a non-number falls back.
+                root.hintRadius = isNaN(r) || r < 0 ? 4 : r
+            }
+            if (got.Color !== undefined) root.hintColor = got.Color.trim()
+        })
     }
 
     // Six digits: String(colour) gives #aarrggbb for a translucent colour, but this key is written #rrggbb everywhere else.
@@ -305,19 +312,11 @@ PlasmoidItem {
 
 
     function readGaps() {
-        exec.run("for k in GapInner GapOuter; do echo \"$k=$(kreadconfig6 --file kwinrc --group " +
-                 root.scriptGroup + " --key $k)\"; done",
-                 function (ok, out) {
-                     if (!ok) return
-                     for (const line of out.split("\n")) {
-                         const at = line.indexOf("=")
-                         if (at < 0) continue
-                         const n = parseInt(line.slice(at + 1).trim(), 10)
-                         if (isNaN(n)) continue
-                         if (line.slice(0, at) === "GapInner") root.gapInner = n
-                         else root.gapOuter = n
-                     }
-                 })
+        readKeys("kwinrc", root.scriptGroup, ["GapInner", "GapOuter"], function (got) {
+            const inner = parseInt(got.GapInner, 10), outer = parseInt(got.GapOuter, 10)
+            if (!isNaN(inner)) root.gapInner = inner
+            if (!isNaN(outer)) root.gapOuter = outer
+        })
     }
 
     // Order matters: reconfigure makes KWin drop its cached config,
@@ -364,24 +363,15 @@ PlasmoidItem {
         const names = ["KosmicFocusLeft", "KosmicFocusRight", "KosmicFocusUp", "KosmicFocusDown",
                        "KosmicMoveWindowLeft", "KosmicMoveWindowRight", "KosmicMoveWindowUp",
                        "KosmicMoveWindowDown", "KosmicFloating"]
-        // One shell round trip for all nine; kreadconfig6 because only it applies the XDG merge.
-        exec.run("for k in " + names.join(" ") + "; do echo \"$k=$(kreadconfig6 --file " +
-                 "kglobalshortcutsrc --group kwin --key $k)\"; done",
-                 function (ok, out) {
-                     if (!ok) return
-                     const got = {}
-                     for (const line of out.split("\n")) {
-                         const at = line.indexOf("=")
-                         if (at < 0) continue
-                         // Stored as "active,default,friendly name"; the first field is what the user presses.
-                         got[line.slice(0, at)] = line.slice(at + 1).split(",")[0].trim()
-                     }
-                     root.focusChord = family([got.KosmicFocusLeft, got.KosmicFocusRight,
-                                               got.KosmicFocusUp, got.KosmicFocusDown])
-                     root.moveChord = family([got.KosmicMoveWindowLeft, got.KosmicMoveWindowRight,
-                                              got.KosmicMoveWindowUp, got.KosmicMoveWindowDown])
-                     root.floatChord = got.KosmicFloating || ""
-                 })
+        readKeys("kglobalshortcutsrc", "kwin", names, function (got) {
+            // Stored as "active,default,friendly name"; the first field is what the user presses.
+            const chord = function (k) { return got[k] === undefined ? undefined : got[k].split(",")[0].trim() }
+            root.focusChord = family([chord("KosmicFocusLeft"), chord("KosmicFocusRight"),
+                                      chord("KosmicFocusUp"), chord("KosmicFocusDown")])
+            root.moveChord = family([chord("KosmicMoveWindowLeft"), chord("KosmicMoveWindowRight"),
+                                     chord("KosmicMoveWindowUp"), chord("KosmicMoveWindowDown")])
+            root.floatChord = chord("KosmicFloating") || ""
+        })
     }
 
     // A shared modifier reads as one line ("Super + arrows"); if a chord was rebound out of the family, show only the first.

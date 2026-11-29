@@ -47,9 +47,9 @@ function rowOf(...leaves) {
 
 {
     const n = stackOf(['a', 'b']);
-    stackAdd(n.data, 'c', null);
+    stackAdd(n.data, ['c'], null);
     assert.deepStrictEqual(n.data.windows, ['a', 'b', 'c'], 'null appends');
-    stackAdd(n.data, 'z', 0);
+    stackAdd(n.data, ['z'], 0);
     assert.deepStrictEqual(n.data.windows, ['z', 'a', 'b', 'c'], 'an index inserts');
     assert.strictEqual(n.data.ref, 'z', 'and the active index still names a real window');
 }

@@ -182,6 +182,18 @@ export function hasAdjacentNode(n, dir) {
     return false;
 }
 
+// Half an inner gap beside a neighbour, a whole one on a free side: a seam is one `inner`, the layout
+// edge `outer + inner`.
+export function insets(n, inner) {
+    const half = idiv(inner, 2);
+    return {
+        l: hasAdjacentNode(n, LEFT) ? half : inner,
+        t: hasAdjacentNode(n, UP) ? half : inner,
+        r: hasAdjacentNode(n, RIGHT) ? half : inner,
+        b: hasAdjacentNode(n, DOWN) ? half : inner,
+    };
+}
+
 // Mutates the tree: flattening a one-child group is part of the same walk upstream (:2998).
 export function measure(root, area, gaps) {
     if (!root) return { root: null, configures: [] };
@@ -220,12 +232,7 @@ export function measure(root, area, gaps) {
         let g = stack.pop();
 
         if (isMapped(n.data)) {
-            // Half an inner gap beside a neighbour, a whole one on a free side: a seam is one `inner`,
-            // the layout edge `outer + inner`.
-            const l = hasAdjacentNode(n, LEFT)  ? idiv(inner, 2) : inner;
-            const t = hasAdjacentNode(n, UP)    ? idiv(inner, 2) : inner;
-            const r = hasAdjacentNode(n, RIGHT) ? idiv(inner, 2) : inner;
-            const b = hasAdjacentNode(n, DOWN)  ? idiv(inner, 2) : inner;
+            const { l, t, r, b } = insets(n, inner);
             g = { x: g.x + l, y: g.y + t, w: g.w - l - r, h: g.h - t - b };
         }
 
@@ -333,25 +340,6 @@ export const INWARDS = "inwards", OUTWARDS = "outwards";
 export const MIN_PANE = { [VERTICAL]: 360, [HORIZONTAL]: 240 };
 export const MIN_PAIR = { [VERTICAL]: 720, [HORIZONTAL]: 480 };
 
-export function possibleResizes(n) {
-    let edges = 0;
-    let cur = n;
-    while (cur.parent) {
-        const parent = cur.parent;
-        const idx = indexIn(parent, cur);
-        const last = parent.children.length - 1;
-        if (parent.data.orientation === VERTICAL) {
-            if (idx > 0) edges |= EDGE_LEFT;
-            if (idx < last) edges |= EDGE_RIGHT;
-        } else {
-            if (idx > 0) edges |= EDGE_TOP;
-            if (idx < last) edges |= EDGE_BOTTOM;
-        }
-        cur = parent;
-    }
-    return edges;
-}
-
 export function resizeRequest(n, edge) {
     let cur = n;
     while (cur.parent) {
@@ -423,8 +411,8 @@ function movesAlong(orientation, dir) {
         : (dir === UP || dir === DOWN);
 }
 
-// You enter from the side you came from: moving left lands at the right end. Opposite of
-// indexForDirection, which is about a window arriving from another output.
+// You enter from the side you came from: moving left lands at the right end. Same values as
+// indexForDirection, but a separate site upstream.
 function entryIndex(dir) { return (dir === LEFT || dir === UP) ? 1 : 0; }
 
 export function moveCurrentNode(root, focused, dir) {
@@ -538,8 +526,6 @@ export function moveCurrentNode(root, focused, dir) {
 // Resolved on the live layout, not upstream's geometries_for_groupview (the COSMIC overview,
 // which KOSMIC does not have).
 
-export const ANIMATION_DURATION = 200;
-export const MINIMIZE_ANIMATION_DURATION = 320;
 export const MOUSE_ANIMATION_DELAY = 150;
 export const INITIAL_MOUSE_ANIMATION_DELAY = 500;
 
@@ -667,8 +653,6 @@ export function zoneAt(root, p, held) {
 }
 
 export function dropWindow(root, incoming, zone, outputSize) {
-    if (!zone) return { root: mapToTree(root, incoming, null, null, outputSize), target: incoming };
-
     switch (zone.kind) {
         case ZONE_GROUP_EDGE: {
             const group = zone.node;
@@ -840,9 +824,8 @@ export function convertToStack(d) {
 }
 
 export function stackAdd(d, refs, idx) {
-    const list = Array.isArray(refs) ? refs : [refs];
-    if (idx === null || idx === undefined) d.windows.push(...list);
-    else d.windows.splice(idx, 0, ...list);
+    if (idx === null || idx === undefined) d.windows.push(...refs);
+    else d.windows.splice(idx, 0, ...refs);
     syncActive(d);
 }
 
@@ -910,7 +893,7 @@ export function toggleStacking(root, n, outputSize) {
 // A fixed size (min == max) gives a window away as untileable whatever it calls itself (is_dialog :20).
 export function isDialog(desc) {
     if (!desc) return false;
-    if (desc.transient || desc.modal || desc.dialog || desc.override) return true;
+    if (desc.transient || desc.modal || desc.dialog) return true;
 
     const mn = desc.minSize, mx = desc.maxSize;
     if (mn && mx && (mn.w > 0 || mn.h > 0) && mn.w === mx.w && mn.h === mx.h) return true;
@@ -921,14 +904,8 @@ export function isDialog(desc) {
 // rule does not silently do nothing.
 export function compileExceptions(rules, onBad) {
     const out = [];
-    for (const rule of rules || []) {
-        const appid = rule.appid === undefined ? "" : String(rule.appid);
-        const titles = Array.isArray(rule.titles)
-            ? rule.titles
-            : [rule.title === undefined ? "" : rule.title];
-
-        for (const raw of titles) {
-            const title = raw === undefined || raw === null ? "" : String(raw);
+    for (const { appid, titles } of rules) {
+        for (const title of titles) {
             let a, t;
             try {
                 a = new RegExp(appid);
@@ -999,10 +976,8 @@ export const DEFAULT_EXCEPTIONS = [
 // AND within a rule, OR across rules: the same index must match in both RegexSets. An empty pattern
 // matches everything, so a rule with both fields empty floats every window, as upstream.
 export function hasFloatingException(exceptions, appId, title) {
-    const id = appId === undefined || appId === null ? "" : String(appId);
-    const t = title === undefined || title === null ? "" : String(title);
-    for (const rule of exceptions || []) {
-        if (rule.appid.test(id) && rule.title.test(t)) return true;
+    for (const rule of exceptions) {
+        if (rule.appid.test(appId) && rule.title.test(title)) return true;
     }
     return false;
 }

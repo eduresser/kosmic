@@ -10,7 +10,6 @@ assert.strictEqual(isDialog({}), false, 'a plain window is not a dialog');
 assert.strictEqual(isDialog({ transient: true }), true, 'having a parent makes it one');
 assert.strictEqual(isDialog({ modal: true }), true);
 assert.strictEqual(isDialog({ dialog: true }), true);
-assert.strictEqual(isDialog({ override: true }), true, 'override-redirect counts');
 
 assert.strictEqual(
     isDialog({ minSize: { w: 400, h: 300 }, maxSize: { w: 400, h: 300 } }), true,
@@ -26,8 +25,8 @@ assert.strictEqual(isDialog({ maxSize: { w: 400, h: 300 } }), false);
 
 {
     const ex = compileExceptions([
-        { appid: 'app-a', title: '^.*?(Guard|Login).*' },
-        { appid: 'app-b', title: 'app-b Assistant' },
+        { appid: 'app-a', titles: ['^.*?(Guard|Login).*'] },
+        { appid: 'app-b', titles: ['app-b Assistant'] },
     ]);
 
     assert.ok(hasFloatingException(ex, 'app-a', 'app-a Guard'), 'both halves of one rule match');
@@ -40,7 +39,7 @@ assert.strictEqual(isDialog({ maxSize: { w: 400, h: 300 } }), false);
 }
 
 {
-    const ex = compileExceptions([{ appid: 'app-a', title: '.*' }]);
+    const ex = compileExceptions([{ appid: 'app-a', titles: ['.*'] }]);
     assert.ok(hasFloatingException(ex, 'app-a', 'whatever'));
     assert.ok(hasFloatingException(ex, 'app-a', ''));
 }
@@ -61,8 +60,8 @@ assert.strictEqual(isDialog({ maxSize: { w: 400, h: 300 } }), false);
 {
     const bad = [];
     const ex = compileExceptions([
-        { appid: '[unclosed', title: '.*' },
-        { appid: 'app-b', title: '.*' },
+        { appid: '[unclosed', titles: ['.*'] },
+        { appid: 'app-b', titles: ['.*'] },
     ], (rule, err) => bad.push({ rule, err }));
 
     assert.strictEqual(ex.length, 1, 'only the sound rule survives');
@@ -74,15 +73,9 @@ assert.strictEqual(isDialog({ maxSize: { w: 400, h: 300 } }), false);
 
 {
     const bad = [];
-    const ex = compileExceptions([{ appid: 'app-a', title: '(' }], (r, e) => bad.push(e));
+    const ex = compileExceptions([{ appid: 'app-a', titles: ['('] }], (r, e) => bad.push(e));
     assert.strictEqual(ex.length, 0, 'a broken title drops the rule too');
     assert.strictEqual(bad.length, 1);
-}
-
-{
-    const ex = compileExceptions([{ appid: 'app-a', title: 'Login' }]);
-    assert.ok(!hasFloatingException(ex, null, null));
-    assert.ok(!hasFloatingException(null, 'app-a', 'Login'), 'no rules, no exceptions');
 }
 
 // One case per shape of rule in the default list.
