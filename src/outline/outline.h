@@ -55,7 +55,8 @@ private:
 
     // Topmost, so other windows of a selected group cannot paint over the line.
     Window *anchorFor(const RectF &sel) const;
-    BorderOutline outlineFor(const Window *anchor) const;
+    BorderOutline outlineFor(const Window *anchor, bool squareTop) const;
+    BorderOutline roundOutlineFor(const Window *anchor) const;
 
     std::optional<RectF> m_selection;
     QPointer<Window> m_anchor;

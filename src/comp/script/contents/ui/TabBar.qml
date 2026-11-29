@@ -39,7 +39,7 @@ PlasmaCore.Dialog {
         bar.visible = true;
     }
 
-    // Upstream's header: a 64px end on each side carries the stack, tabs fill the middle (stack.rs view).
+    // Upstream's header has a 64px end on each side; only the left one, with the stack icon, is kept.
     readonly property int endWidth: Math.min(64, Math.floor(bar.barWidth / 8))
     // tab.rs MIN_ACTIVE_TAB_WIDTH and MIN_TAB_WIDTH; below their sum the tabs scroll (tabs.rs layout).
     readonly property int minActive: 140
@@ -58,17 +58,15 @@ PlasmaCore.Dialog {
             color: Kirigami.Theme.backgroundColor
         }
 
-        component End: Item {
+        Item {
+            id: leftEnd
+            anchors.left: parent.left
             width: bar.endWidth
             height: bar.barHeight
             MouseArea {
                 anchors.fill: parent
                 onPressed: bar.stackDragged(bar.stackId)
             }
-        }
-        End {
-            id: leftEnd
-            anchors.left: parent.left
             Kirigami.Icon {
                 anchors.centerIn: parent
                 width: Kirigami.Units.iconSizes.small
@@ -78,14 +76,9 @@ PlasmaCore.Dialog {
                 color: Kirigami.Theme.textColor
             }
         }
-        End {
-            id: rightEnd
-            anchors.right: parent.right
-        }
-
         Item {
             id: strip
-            anchors { left: leftEnd.right; right: rightEnd.left; top: parent.top; bottom: parent.bottom }
+            anchors { left: leftEnd.right; right: parent.right; top: parent.top; bottom: parent.bottom }
             readonly property int count: bar.tabs.length
             readonly property bool scrolls: count > 1 && bar.minActive + bar.minTab * (count - 1) > width
 

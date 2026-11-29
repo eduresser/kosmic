@@ -1,5 +1,5 @@
-// The tab bar as upstream's header: a tab dragged off the bar leaves the stack alone, a press on either
-// end carries the stack whole, and the move starts where the cursor is.
+// The tab bar as upstream's header: a tab dragged off the bar leaves the stack alone, a press on its
+// left end carries the stack whole, and the move starts where the cursor is.
 import assert from 'node:assert';
 import { createWorld, advance, same, show } from './harness/fake-kwin.mjs';
 
@@ -40,7 +40,7 @@ bar = barOf(W);
 started.length = 0;
 W.P.barDrag(bar.id);
 const shown = [a, b].find((x) => x.internalId === started[0]);
-assert.ok(shown, 'an end of the bar moves the window on show: ' + started);
+assert.ok(shown, 'the left end of the bar moves the window on show: ' + started);
 kwinMoves(W, shown, c._g.x + c._g.width * 0.9, c._g.y + c._g.height / 2);
 assert.ok(stacked(a, b) && a._g.x > c._g.x, 'and the whole stack goes with it: ' + show([a, b, c]));
 

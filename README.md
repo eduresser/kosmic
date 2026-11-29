@@ -26,7 +26,7 @@ its windows share one slot behind a tab bar.
   walking back down into it
 - **Swap mode** — mark a window, carry the selection anywhere, trade on the second press
 - **Resize mode** — the arrows grow and shrink the slot, with the tree deciding which boundary moves
-- **Stacking** — several windows in one slot, with a tab bar over the top; drag a tab off the bar to take it out, or either end of the bar to move the whole stack
+- **Stacking** — several windows in one slot, with a tab bar over the top; drag a tab off the bar to take it out, or the stack icon at its left to move the whole stack
 - **Dynamic workspaces** — a workspace disappears when its last window leaves, and walking past
   the first or the last one, by the keys or by the touchpad's swipe, makes an empty one there
 - **The active hint** — the selection shown by dimming everything outside it, by a line around it,

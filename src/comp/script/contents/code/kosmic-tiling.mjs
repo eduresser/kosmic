@@ -729,8 +729,8 @@ export function tabClose(id, i) {
     if (w) { try { w.closeWindow(); } catch (e) { log("close: " + e); } }
 }
 
-// A tab dragged off the bar leaves its stack (upstream PotentialTabDragStart + leave); a press on either
-// end of the bar carries the stack whole (DragStart).
+// A tab dragged off the bar leaves its stack (upstream PotentialTabDragStart + leave); a press on the
+// bar's left end carries the stack whole (DragStart).
 let tearOff = null, moving = null;
 export function tabDragOut(id, i) {
     const s = stacksUi.get(id);

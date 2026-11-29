@@ -252,7 +252,17 @@ Window *Outline::anchorFor(const RectF &sel) const
     return nullptr;
 }
 
-BorderOutline Outline::outlineFor(const Window *anchor) const
+BorderOutline Outline::outlineFor(const Window *anchor, bool squareTop) const
+{
+    const BorderOutline round = roundOutlineFor(anchor);
+    if (!squareTop) {
+        return round;
+    }
+    const BorderRadius r = round.radius();
+    return BorderOutline(m_thickness, m_color, BorderRadius(0, 0, r.bottomRight(), r.bottomLeft()));
+}
+
+BorderOutline Outline::roundOutlineFor(const Window *anchor) const
 {
     // The radius is the inner one (itemrenderer_opengl.cpp:285-287); the outer curve widens by one thickness itself.
     if (m_radius < 0) {
@@ -328,7 +338,8 @@ void Outline::refresh()
                sel->width(), sel->height(), sel->x(), sel->y(),
                inner.width(), inner.height(), inner.x(), inner.y(), m_item ? 1 : 0);
     }
-    const BorderOutline outline = outlineFor(anchor);
+    // A selection reaching above its window covers a stack's tab bar, which is square.
+    const BorderOutline outline = outlineFor(anchor, inner.y() < -0.5);
     if (!m_item) {
         m_item = std::make_unique<OutlinedBorderItem>(inner, outline, host);
         // Above the contents: a client that refused its size draws past the slot edge, and the line must win.
