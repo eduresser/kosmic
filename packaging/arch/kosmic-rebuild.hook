@@ -1,5 +1,3 @@
-# Rebuilds KOSMIC's KWin plugins in the same pacman run that updates KWin, so the next login
-# already has plugins KWin accepts. kosmic-rebuild skips the build when nothing changed.
 [Trigger]
 Operation = Install
 Operation = Upgrade

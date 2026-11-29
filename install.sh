@@ -6,9 +6,7 @@
 #   ./install.sh --uninstall  take it all back out
 #   ./install.sh --rebuild    rebuild the KWin plugins if KWin changed under them (run by systemd)
 #
-# From the distribution package this same script is `kosmic-setup`: the package has already
-# installed the KPackages, the icons and whatever was compiled, so --packaged leaves those alone
-# and does only what a package cannot, which is to write the user's own configuration.
+# As `kosmic-setup` (--packaged) it only writes the user's configuration; the package owns the files.
 #
 # On NixOS nothing is compiled here: the three compiled parts come from the flake's package, and
 # this script only does the per-user half (enable, shortcuts, panel widget) once that is installed.
@@ -48,8 +46,7 @@ if [ "$PACKAGED" = 0 ] && { [ -e /etc/NIXOS ] || grep -qx 'ID=nixos' /etc/os-rel
   WANT_CPP=0
 fi
 
-# A package's files belong to the package manager, and what this writes is one user's. Run as root
-# it would configure root's session, which is never what was meant.
+# As root it would configure root's session, never the intended one.
 if [ "$PACKAGED" = 1 ] && [ "$(id -u)" = 0 ]; then
   echo "kosmic-setup configures one user's session; run it as that user, not as root" >&2
   exit 1
@@ -70,7 +67,6 @@ COMMANDS="$SRC/install.d/commands.txt"
 CONFLICTING_TXT="$SRC/install.d/conflicting.txt"
 OPEN_BIN="$PREFIX/bin/kosmic-open"
 if [ "$PACKAGED" = 1 ]; then
-  # $SRC is <prefix>/share/kosmic, and the package put kosmic-open at <prefix>/bin.
   OPEN_BIN="$(cd "$SRC/../.." && pwd)/bin/kosmic-open"
 fi
 APP_DIR="$HOME/.local/share/applications"
@@ -911,9 +907,7 @@ if [ "$ACTION" = uninstall ]; then
   exit 0
 fi
 
-# A manual ./install.sh left its own copy under $HOME, and that copy wins over the package's: KWin
-# and Plasma read ~/.local/share before /usr/share, QT_PLUGIN_PATH puts the old plugins first, and
-# a unit in ~/.config/systemd/user hides the package's. The user's configuration stays.
+# A manual install's copy under $HOME shadows the package's (~/.local/share, QT_PLUGIN_PATH, user units).
 remove_manual_install() {
   local found=() p
   for p in "$HOME/.local/share/kwin/scripts/kosmic-tiling" \
@@ -985,7 +979,6 @@ runtime_deps_cmd() {
 
 preflight() {
   local t cmd tools=(kwriteconfig6 kreadconfig6 busctl awk)
-  # From a package the KPackages are already in place, so kpackagetool6 is not needed.
   [ "$PACKAGED" = 1 ] || tools=(kpackagetool6 "${tools[@]}")
   for t in "${tools[@]}"; do
     command -v "$t" >/dev/null 2>&1 || RUNTIME_MISSING+=("$t")
@@ -1052,7 +1045,6 @@ need kwriteconfig6
 need kreadconfig6
 
 # Regenerating when Node is present catches a keybindings.json edit never run through gen.mjs.
-# A package carries only the two generated files the setup reads, and no generator.
 if [ "$PACKAGED" = 1 ]; then
   for f in "$CHORD_INI" "$SILENCED"; do
     [ -f "$f" ] || { echo "missing $f -- the package is incomplete" >&2; exit 1; }
@@ -1155,7 +1147,6 @@ if [ "$WANT_CPP" = 1 ]; then
   fi
 fi
 
-# From a package the compiled half sits in the system Qt plugin dir, already on Qt's search path.
 system_plugin() {
   local f
   for f in /usr/lib/qt6/plugins/kwin/plugins/"$1".so /usr/lib64/qt6/plugins/kwin/plugins/"$1".so \
@@ -1298,7 +1289,7 @@ fi
 
 reconfigure_kwin || true
 
-# Lets the next run detect a KWin update, which needs a rebuild. A package rebuilds system-wide.
+# Lets the next run detect a KWin update, which needs a rebuild. Packages rebuild via kosmic-rebuild.
 if [ "$PACKAGED" = 1 ]; then
   :
 elif [ "$HAVE_CHORDHOLD" = 1 ] || [ "$HAVE_OUTLINE" = 1 ] || [ "$HAVE_SWIPE" = 1 ]; then

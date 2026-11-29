@@ -1,19 +1,11 @@
 #!/bin/sh
-# Compiles KOSMIC's four compiled components against the KWin installed on this machine and
-# installs them under /usr. A distribution package cannot ship them as binaries: KWin loads a
-# plugin only when it was built for exactly its own major.minor.patch (KWIN_PLUGIN_VERSION_STRING
-# is part of the plugin's interface id), and every KWin update changes that. So the package carries
-# the sources and this script, and runs it when it is installed or upgraded and again when KWin
-# changes: from the package manager's own trigger (dpkg trigger, rpm file trigger, pacman hook) on
-# the KWin headers, and from kosmic-rebuild.path/.service as the net for everything else.
+# KWin loads a plugin only if built for its exact version (KWIN_PLUGIN_VERSION_STRING), so this
+# compiles the four components on the machine; it never fails the calling transaction.
 #
 #   kosmic-rebuild            build if KWin changed since the last build
 #   kosmic-rebuild --force    build regardless
 #   kosmic-rebuild --wait     first wait for the package manager to finish (used by the service)
 #   kosmic-rebuild --remove   delete what an earlier build installed (used when the package goes)
-#
-# It never fails the transaction that called it: a build that cannot be made is reported in
-# /var/log/kosmic-rebuild.log and on stderr, and the QML half carries on without the plugins.
 set -u
 
 SRC=/usr/share/kosmic/src
@@ -56,9 +48,8 @@ if [ "$REMOVE" = 1 ]; then
   exit 0
 fi
 
-# An update runs this while the package manager is still unpacking KWin and its headers, and the
-# build would read them half-way. The service asks to wait; the package's own install does not,
-# because it is the package manager and the dependencies are in place by then.
+# The path unit fires mid-update; waiting avoids reading half-unpacked headers. Never from a trigger:
+# that would wait on itself.
 if [ "$WAIT" = 1 ]; then
   n=0
   while pgrep -x 'dpkg|apt|apt-get|aptitude|dnf|dnf5|yum|rpm|zypper|pacman' >/dev/null 2>&1; do
@@ -84,7 +75,7 @@ if [ "$major" -lt 6 ] || { [ "$major" = 6 ] && [ "$minor" -lt 5 ]; }; then
   exit 0
 fi
 
-# Built for this KWin *and* these sources: upgrading KOSMIC alone has to rebuild too.
+# Includes the KOSMIC version so upgrading KOSMIC alone rebuilds too.
 stamp="kwin=$kwin kosmic=$(head -1 "$SRC/VERSION" 2>/dev/null)"
 if [ "$FORCE" = 0 ] && [ -f "$STATE/built-for" ] && [ "$(cat "$STATE/built-for")" = "$stamp" ] && [ -s "$STATE/manifest" ]; then
   exit 0

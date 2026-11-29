@@ -98,8 +98,7 @@ bool ChordHold::keyboardKey(KeyboardKeyEvent *event)
     const quint32 code = event->nativeScanCode;
     bool swallow = false;
 
-    // A window that grabbed the keyboard (a VM viewer, a remote desktop) asked that no desktop shortcut act on its keys. KWin's own
-    // shortcuts honour that; this filter runs before them, so without the check it would swallow the chord and act on the host.
+    // Runs before KWin's shortcuts, so it must honour inhibition itself (VM viewers, remote desktops).
     if (waylandServer() && waylandServer()->isKeyboardShortcutsInhibited()) {
         for (Chord &chord : m_chords) {
             if (chord.armed) {

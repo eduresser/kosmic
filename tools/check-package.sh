@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# What the installed package must do on a bare system, run inside a container after the package
-# manager has installed it. The setup runs as an ordinary user with its own HOME, because that is
-# who runs it, and a root run is refused on purpose -- which is checked too.
-#
 #   tools/check-package.sh root       as root: files in place, and kosmic-setup refuses
 #   tools/check-package.sh user       as the user: setup, what it wrote, uninstall, what is left
 #   tools/check-package.sh removed    as root, after the package is removed: nothing it built is left
@@ -34,7 +30,6 @@ case "${1:-}" in
     [ -x /usr/bin/kosmic-rebuild ] && ok "kosmic-rebuild installed" || bad "missing /usr/bin/kosmic-rebuild"
     [ -s /var/lib/kosmic/manifest ] && ok "the postinstall built the compiled components ($(wc -l < /var/lib/kosmic/manifest) files)" \
       || bad "no build manifest: the postinstall did not compile the components"
-    # Everything the code calls at run time has to arrive with the package, on a bare system too.
     for t in kwriteconfig6 kreadconfig6 busctl awk pgrep flock xdg-open xdg-settings plasmashell bash; do
       command -v "$t" >/dev/null 2>&1 && ok "$t resolved by the package's dependencies" || bad "$t not installed"
     done
@@ -50,7 +45,6 @@ case "${1:-}" in
     [ -z "$left" ] && ok "removing the package removed what it built" || bad "left behind: $left"
     ;;
   user)
-    # What a manual ./install.sh leaves under $HOME shadows the package, so kosmic-setup removes it.
     manual=("$HOME/.local/share/kwin/scripts/kosmic-tiling/metadata.json"
             "$HOME/.local/lib/qt6/plugins/kwin/plugins/kosmic-outline.so"
             "$HOME/.local/bin/kosmic-stated" "$HOME/.config/environment.d/10-kosmic.conf"

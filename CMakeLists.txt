@@ -34,10 +34,7 @@ if(INSTALL_PACKAGES)
         DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 endif()
 
-# A package cannot write into anybody's $HOME, so what install.sh does there ships as a command the
-# user runs once. It is the same script rather than a copy: --packaged is the mode that leaves
-# alone everything the package already installed. Off by default because install.sh and the flake
-# both have their own way of doing this half.
+# A package cannot write to $HOME: kosmic-setup runs install.sh --packaged for the per-user half.
 if(INSTALL_SETUP)
     install(PROGRAMS install.sh DESTINATION "${CMAKE_INSTALL_DATADIR}/kosmic")
     install(DIRECTORY install.d DESTINATION "${CMAKE_INSTALL_DATADIR}/kosmic"
@@ -45,8 +42,7 @@ if(INSTALL_SETUP)
     install(PROGRAMS install.d/kosmic-open packaging/kosmic-setup DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 
-# A package cannot carry the compiled components as binaries -- KWin loads a plugin only if it was
-# built for exactly its own version -- so it carries these sources and the script that builds them.
+# KWin loads only plugins built for its exact version, so packages compile them on the machine.
 if(INSTALL_SOURCES)
     set(KOSMIC_SOURCE_DIR "${CMAKE_INSTALL_DATADIR}/kosmic/src")
     install(FILES CMakeLists.txt VERSION DESTINATION "${KOSMIC_SOURCE_DIR}")

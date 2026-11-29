@@ -1,17 +1,8 @@
 #!/usr/bin/env bash
-# Installs a built package on a bare container of one distribution and runs tools/check-package.sh
-# through it: as root after the install, as an ordinary user, and after the removal. The same
-# script runs locally (podman or docker) and in the release workflow, so a local run is the CI run.
-#
 #   tools/ci/package-install-test.sh <distro>          install, check, remove
 #   tools/ci/package-install-test.sh <distro> refuse   the package manager must refuse the install
 #
-# The KWin update is simulated by reinstalling KWin's headers after making the recorded build look
-# stale: the package manager's own trigger has to notice and rebuild, with no systemd in the box.
-#
-# Distros: neon ubuntu fedora opensuse arch, and for `refuse` debian13 ubuntu2404 (Fedora 43 is
-# not one: Fedora moves Plasma within a release, and 43 has had KWin 6.7 since mid-2026).
-# Needs dist/ from tools/package.sh. IMAGE=... overrides the distro's image.
+# Needs dist/ from tools/package.sh; IMAGE=... overrides the distro's image.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -60,7 +51,7 @@ if [ "$mode" = refuse ]; then
     echo "FAIL: installed on a KWin older than 6.5" >&2; exit 1
   fi
   printf '%s\n' "$out" | tail -n 12
-  # Refused for the right reason, not for a missing file or a broken mirror.
+  # Refused over KWin, not over a broken mirror.
   printf '%s\n' "$out" | grep -q 'kwin' || { echo "FAIL: refused, but not over KWin" >&2; exit 1; }
   echo "refused, as it should"
   exit 0

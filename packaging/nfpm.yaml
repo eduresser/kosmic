@@ -16,7 +16,6 @@ description: |
 homepage: https://github.com/eduresser/kosmic
 license: GPL-3.0-only
 
-# tools/package.sh writes the dependency list of the target in place of the marker.
 depends:
 @DEPENDS@
 
@@ -27,8 +26,6 @@ scripts:
   postinstall: packaging/scripts/postinstall.sh
   preremove: packaging/scripts/preremove.sh
 
-# A KWin update rebuilds the plugins inside the same package-manager run: dpkg calls the postinst
-# with `triggered` when anything lands under the KWin headers, and pacman runs the hook below.
 deb:
   triggers:
     interest_noawait:
@@ -36,7 +33,7 @@ deb:
 
 archlinux:
   scripts:
-    # pacman runs post_install only on the first install; an upgrade brings new sources to build.
+    # pacman's post_install does not run on upgrade.
     postupgrade: packaging/scripts/postinstall.sh
 
 contents:

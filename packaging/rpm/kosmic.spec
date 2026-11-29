@@ -1,7 +1,4 @@
-# Built by tools/package.sh, which defines kosmic_version, kosmic_stage (the staged /usr tree) and
-# kosmic_repo, and writes the target's Requires and the shared scriptlets in place of the markers.
-# rpmbuild rather than nfpm because only a spec has file triggers, and the rebuild on a KWin update
-# depends on one.
+# Rendered by tools/package.sh. A spec, not nfpm, because nfpm cannot write file triggers.
 
 Name:           kosmic
 Version:        %{kosmic_version}
@@ -25,16 +22,12 @@ KWin is updated.
 cp -a %{kosmic_stage}/. %{buildroot}/
 install -Dm644 %{kosmic_repo}/LICENSE %{buildroot}%{_datadir}/doc/kosmic/copyright
 
-# The same scripts as the deb and the Arch package, pasted in by tools/package.sh. preremove.sh
-# reads $1, the number of copies that remain, and acts only on a removal.
 %post
 @POSTINSTALL@
 
 %preun
 @PREREMOVE@
 
-# Runs once at the end of any transaction that installed KWin's headers, so a KWin update
-# rebuilds the plugins in the same dnf or zypper run. kosmic-rebuild skips when nothing changed.
 %transfiletriggerin -- /usr/include/kwin
 /usr/bin/kosmic-rebuild || :
 

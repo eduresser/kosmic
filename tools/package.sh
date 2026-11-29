@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
-# Builds the distribution packages, one per target in packaging/targets/. Nothing is compiled here:
-# a package carries the KWin script, the two effects, the applet, kosmic-setup, the sources of the
-# four compiled components and kosmic-rebuild. KWin loads a plugin only if it was built for exactly
-# its own version, so the plugins cannot be shipped as binaries; kosmic-rebuild compiles them on the
-# machine, when the package is installed and again when KWin changes (see packaging/kosmic-rebuild).
-# What differs between targets is only the package format and the names of the dependencies.
-#
 #   tools/package.sh                  every target
 #   tools/package.sh deb arch         the named targets
 #   VERSION=1.1.1 tools/package.sh    an explicit version (default: the VERSION file)
 #
-# Needs cmake, nfpm (https://nfpm.goreleaser.com) for the deb and Arch targets and rpmbuild for the
-# rpm ones: an rpm is built from packaging/rpm/kosmic.spec because nfpm cannot write file triggers.
+# Needs cmake, nfpm (deb, Arch) and rpmbuild (rpm).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -69,7 +61,7 @@ for target in "${targets[@]}"; do
   for d in "${DEPENDS[@]}"; do deps+="  - \"$d\""$'\n'; done
   recs=""
   for d in "${RECOMMENDS[@]}"; do recs+="  - \"$d\""$'\n'; done
-  # nfpm expands the environment in most fields but not in a content's src, so that one is filled in here.
+  # nfpm does not expand the environment in a content's src.
   awk -v deps="${deps%$'\n'}" -v recs="${recs%$'\n'}" -v stage="$STAGE" '
     $0 == "@DEPENDS@" { print deps; next }
     $0 == "@RECOMMENDS@" { print recs; next }

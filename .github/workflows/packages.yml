@@ -1,10 +1,4 @@
-# The distribution packages: built once, then installed on a bare container of each distribution,
-# where the post-install compiles the four C++ components against that distribution's own KWin.
-# tools/ci/package-install-test.sh is the whole test, and runs the same way locally.
-#
-# The weekly run is for the rolling releases: Arch, openSUSE Tumbleweed and Fedora move KWin under
-# a package that has not changed, and a build that breaks should show here before it shows on a
-# user's machine. On a v* release the packages are attached to it once every test has passed.
+# Weekly: rolling releases move KWin under an unchanged package; catch build breaks before users do.
 
 name: packages
 
@@ -47,8 +41,6 @@ jobs:
             dist/*/*.rpm
             dist/*/*.pkg.tar.zst
 
-  # Install, compile on the target, kosmic-setup and --uninstall as a user, a simulated KWin update
-  # through the package manager's own trigger, and removal.
   install:
     needs: build
     runs-on: ubuntu-latest
@@ -64,7 +56,6 @@ jobs:
           path: dist
       - run: tools/ci/package-install-test.sh ${{ matrix.distro }}
 
-  # Below KWin 6.5 kosmic-outline cannot build, so the package manager has to refuse the package.
   refuse:
     needs: build
     runs-on: ubuntu-latest
@@ -80,8 +71,6 @@ jobs:
           path: dist
       - run: tools/ci/package-install-test.sh ${{ matrix.distro }} refuse
 
-  # The flake is the NixOS package: against the pinned nixpkgs and against nixos-unstable, the
-  # rolling channel, where a KWin bump lands first.
   nix:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest

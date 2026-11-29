@@ -1,8 +1,6 @@
 #!/bin/sh
-# Acts only when the package goes for good. An upgrade must leave the built files alone: deb passes
-# upgrade (or deconfigure), rpm passes the number of copies that will remain, 1 or more. Removal is
-# everything else: deb remove/purge, rpm 0, and pacman, whose pre_remove runs only on removal and
-# is given the package version.
+# Upgrades keep the built files: deb passes upgrade/deconfigure, rpm the remaining count (>= 1).
+# pacman runs pre_remove only on removal, with the version as $1.
 case "${1:-}" in
   upgrade|failed-upgrade|deconfigure|[1-9]|[1-9][0-9]) ;;
   *)
