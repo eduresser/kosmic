@@ -130,11 +130,33 @@ derivatives (CachyOS, EndeavourOS, Manjaro). The `.rpm` is one file for both: wh
 dependency differently it asks for either name. Every dependency is declared, including the ones a
 Plasma desktop already has, so nothing has to be installed by hand even on a minimal system. Each
 brings **everything**: the KWin script, the two effects, the applet and its icons, and the four
-compiled components (`kosmic-chordhold`, `kosmic-outline`, `kosmic-swipe` and `kosmic-stated`). Install
-the one for yours, then, as your own user:
+compiled components (`kosmic-chordhold`, `kosmic-outline`, `kosmic-swipe` and `kosmic-stated`).
+
+**Update the system first.** The package needs KWin's development headers, and those must be the
+same version as KWin itself. On a system behind its repositories the package manager brings the new
+KWin with them but only part of Qt and Plasma, and the next login can crash. dnf and zypper update
+everything that is needed; apt and `pacman -U` do not:
+
+```sh
+sudo apt update && sudo apt full-upgrade     # KDE Neon, Ubuntu, Debian (on Neon add --allow-downgrades)
+sudo pacman -Syu                             # Arch and derivatives
+```
+
+Then install the package for your distribution and, as your own user:
 
 ```sh
 kosmic-setup
+```
+
+In a virtual machine without a working GPU, KWin cannot create the surfaces for KOSMIC's overlays
+(the selection outline and the tab bar) and aborts the session (`Failed to allocate a graphics buffer
+for a swapchain`). This happens to any KWin script that shows a window, not only KOSMIC's. Rendering
+KWin's Qt Quick windows in software avoids it:
+
+```sh
+mkdir -p ~/.config/systemd/user/plasma-kwin_wayland.service.d
+printf '[Service]\nEnvironment=QT_QUICK_BACKEND=software\n' \
+  > ~/.config/systemd/user/plasma-kwin_wayland.service.d/software-quick.conf
 ```
 
 KWin loads a plugin only if it was built for exactly its own version (`KWIN_PLUGIN_VERSION_STRING`
