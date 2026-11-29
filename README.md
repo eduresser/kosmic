@@ -26,7 +26,7 @@ its windows share one slot behind a tab bar.
   walking back down into it
 - **Swap mode** — mark a window, carry the selection anywhere, trade on the second press
 - **Resize mode** — the arrows grow and shrink the slot, with the tree deciding which boundary moves
-- **Stacking** — several windows in one slot, with a tab bar over the top
+- **Stacking** — several windows in one slot, with a tab bar over the top; drag a tab off the bar to take it out, or the stack icon at its left to move the whole stack
 - **Dynamic workspaces** — a workspace disappears when its last window leaves, and walking past
   the first or the last one, by the keys or by the touchpad's swipe, makes an empty one there
 - **The active hint** — the selection shown by dimming everything outside it, by a line around it,
@@ -258,9 +258,14 @@ KWin's internal headers, which carry no binary compatibility — `effect/effect.
 `kosmic-outline` goes further still and uses the scene graph. A plugin built against a different
 KWin is refused by the compositor silently.
 
-Re-run `./install.sh`; it records the KWin version it built against and says so when that changes.
-On a rolling distribution this is a regular chore. The script, the effects and the applet are never
-affected.
+`./install.sh` records the KWin version it built against and installs two user units that keep it
+true. `kosmic-rebuild.path` watches `kwin_wayland`; when an update replaces it,
+`kosmic-rebuild.service` runs `./install.sh --rebuild`, which waits for the package manager to finish
+and for KWin's development headers to carry the new version, rebuilds the installed plugins, and
+sends a notification. The running KWin keeps its old copies, so the next login loads the new ones.
+The service also runs at login, for an update made with nobody logged in; then a second login is
+needed. The units point at this checkout, so moving or deleting it means running `./install.sh`
+again from the new place. The script, the effects and the applet are never affected.
 
 ### Manual
 
@@ -370,10 +375,10 @@ qdbus org.kde.KWin /KWin reconfigure
 
 ```sh
 tools/test.sh                              # everything below
-node src/comp/tests/sim13.mjs src/comp/script/contents/code/kosmic-tiling.mjs keybindings.json
+node src/comp/tests/drag-live-preview-matches-drop.test.mjs src/comp/script/contents/code/kosmic-tiling.mjs keybindings.json
 ```
 
-The suite runs 37 simulators against the tiler with fake windows, loads every module through the
+The suite runs 35 simulators against the tiler with fake windows, loads every module through the
 real QJSEngine the way KWin does, lints the applet's QML, checks both effect dialogs, verifies the
 keymap against COSMIC's `keybindings.ron`, checks that every default in `settings.json` still
 matches the ones restated in C++ and in the applet, asserts the D-Bus interface names on both ends
@@ -390,5 +395,6 @@ the committed copies still match.
 
 ## Licence
 
-GPL-3.0-only, as `pop-os/shell` and `cosmic-comp` are, except for the applet's two state icons,
-which are System76's under CC BY-SA 4.0 and are attributed in the files themselves.
+GPL-3.0-only, as `pop-os/shell` and `cosmic-comp` are, except for the applet's two state icons and the
+tab bar's stack icon (`window-stack-symbolic.svg`, from `pop-os/cosmic-icons`), which are System76's under
+CC BY-SA 4.0 and are attributed in the files themselves.

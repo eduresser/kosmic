@@ -182,6 +182,18 @@ export function hasAdjacentNode(n, dir) {
     return false;
 }
 
+// Half an inner gap beside a neighbour, a whole one on a free side: a seam is one `inner`, the layout
+// edge `outer + inner`.
+export function insets(n, inner) {
+    const half = idiv(inner, 2);
+    return {
+        l: hasAdjacentNode(n, LEFT) ? half : inner,
+        t: hasAdjacentNode(n, UP) ? half : inner,
+        r: hasAdjacentNode(n, RIGHT) ? half : inner,
+        b: hasAdjacentNode(n, DOWN) ? half : inner,
+    };
+}
+
 // Mutates the tree: flattening a one-child group is part of the same walk upstream (:2998).
 export function measure(root, area, gaps) {
     if (!root) return { root: null, configures: [] };
@@ -220,12 +232,7 @@ export function measure(root, area, gaps) {
         let g = stack.pop();
 
         if (isMapped(n.data)) {
-            // Half an inner gap beside a neighbour, a whole one on a free side: a seam is one `inner`,
-            // the layout edge `outer + inner`.
-            const l = hasAdjacentNode(n, LEFT)  ? idiv(inner, 2) : inner;
-            const t = hasAdjacentNode(n, UP)    ? idiv(inner, 2) : inner;
-            const r = hasAdjacentNode(n, RIGHT) ? idiv(inner, 2) : inner;
-            const b = hasAdjacentNode(n, DOWN)  ? idiv(inner, 2) : inner;
+            const { l, t, r, b } = insets(n, inner);
             g = { x: g.x + l, y: g.y + t, w: g.w - l - r, h: g.h - t - b };
         }
 
@@ -333,25 +340,6 @@ export const INWARDS = "inwards", OUTWARDS = "outwards";
 export const MIN_PANE = { [VERTICAL]: 360, [HORIZONTAL]: 240 };
 export const MIN_PAIR = { [VERTICAL]: 720, [HORIZONTAL]: 480 };
 
-export function possibleResizes(n) {
-    let edges = 0;
-    let cur = n;
-    while (cur.parent) {
-        const parent = cur.parent;
-        const idx = indexIn(parent, cur);
-        const last = parent.children.length - 1;
-        if (parent.data.orientation === VERTICAL) {
-            if (idx > 0) edges |= EDGE_LEFT;
-            if (idx < last) edges |= EDGE_RIGHT;
-        } else {
-            if (idx > 0) edges |= EDGE_TOP;
-            if (idx < last) edges |= EDGE_BOTTOM;
-        }
-        cur = parent;
-    }
-    return edges;
-}
-
 export function resizeRequest(n, edge) {
     let cur = n;
     while (cur.parent) {
@@ -423,8 +411,8 @@ function movesAlong(orientation, dir) {
         : (dir === UP || dir === DOWN);
 }
 
-// You enter from the side you came from: moving left lands at the right end. Opposite of
-// indexForDirection, which is about a window arriving from another output.
+// You enter from the side you came from: moving left lands at the right end. Same values as
+// indexForDirection, but a separate site upstream.
 function entryIndex(dir) { return (dir === LEFT || dir === UP) ? 1 : 0; }
 
 export function moveCurrentNode(root, focused, dir) {
@@ -535,11 +523,9 @@ export function moveCurrentNode(root, focused, dir) {
     return { result: MOVE_FURTHER, root: newRoot };
 }
 
-// Resolved on the live layout, not upstream's geometries_for_groupview (the COSMIC overview,
+// Resolved on the layout frozen when the drag began, not upstream's geometries_for_groupview (the COSMIC overview,
 // which KOSMIC does not have).
 
-export const ANIMATION_DURATION = 200;
-export const MINIMIZE_ANIMATION_DURATION = 320;
 export const MOUSE_ANIMATION_DELAY = 150;
 export const INITIAL_MOUSE_ANIMATION_DELAY = 500;
 
@@ -566,25 +552,6 @@ function contains(r, p) {
 
 function hasDropZoneChild(n) {
     return n.children.some((c) => isPlaceholder(c.data) && c.data.type === DROP_ZONE);
-}
-
-// Stops at a group already holding a drop zone, as upstream: aiming at a window moves it, so a
-// live layout would otherwise chase the pointer.
-export function nodeUnder(root, p) {
-    let result = null;
-    let lookup = root;
-    while (lookup) {
-        if (contains(lookup.data.geo, p)) result = lookup;
-        const current = lookup;
-        lookup = null;
-        if (result && isGroup(current.data)) {
-            if (hasDropZoneChild(current)) break;
-            for (const child of current.children) {
-                if (contains(child.data.geo, p)) { lookup = child; break; }
-            }
-        }
-    }
-    return result;
 }
 
 // Carved left, top, right, bottom, so the bands are not symmetric: the top spans the width left
@@ -682,21 +649,25 @@ export function zoneAt(root, p, held) {
     const target = isGroup(n.data)
         ? n.children.find((c) => isMapped(c.data)) || n
         : n;
-    return windowZone(target, n.data.geo, p);
+    return windowZone(target, copyGeo(target.data.drawn || n.data.geo), p);
 }
 
-// Leaving the dragged window's own placeholder is slower, so a twitch at drag start does not
-// tear the layout apart.
-export function dwellElapsed(heldZone, since, now) {
-    const delay = heldZone && heldZone.kind === ZONE_INITIAL_PLACEHOLDER
-        ? INITIAL_MOUSE_ANIMATION_DELAY
-        : MOUSE_ANIMATION_DELAY;
-    return (now - since) > delay;
+// A detached copy for measuring zones; `live` points back at the node it was taken from. `drawn` gives a
+// window's rect on screen when it overflows its slot, which is what the pointer aims at.
+export function freezeTree(root, drawn) {
+    const copy = (n, parent) => {
+        const data = Object.assign({}, n.data);
+        data.geo = copyGeo(n.data.geo);
+        if (drawn && isMapped(n.data)) data.drawn = drawn(n);
+        if (n.data.sizes) data.sizes = n.data.sizes.slice();
+        const s = { data, parent, children: [], live: n };
+        s.children = n.children.map((c) => copy(c, s));
+        return s;
+    };
+    return root ? copy(root, null) : null;
 }
 
 export function dropWindow(root, incoming, zone, outputSize) {
-    if (!zone) return { root: mapToTree(root, incoming, null, null, outputSize), target: incoming };
-
     switch (zone.kind) {
         case ZONE_GROUP_EDGE: {
             const group = zone.node;
@@ -753,41 +724,6 @@ export function dropWindow(root, incoming, zone, outputSize) {
             break;
     }
     return { root: mapToTree(root, incoming, null, null, outputSize), target: incoming };
-}
-
-// Only the inner gap applies: `inner` on an outside edge, `inner / 2` either side of the midline,
-// so a snapped seam equals a tiled one.
-export const TILED_TOP = "top", TILED_BOTTOM = "bottom";
-export const TILED_LEFT = "left", TILED_RIGHT = "right";
-export const TILED_TOP_LEFT = "top-left", TILED_TOP_RIGHT = "top-right";
-export const TILED_BOTTOM_LEFT = "bottom-left", TILED_BOTTOM_RIGHT = "bottom-right";
-
-export function cornerGeometry(corner, work, gaps) {
-    const g = gaps.inner;
-    const halfW = idiv(work.w, 2), halfH = idiv(work.h, 2);
-    const near = g, mid = idiv(g, 2);
-    const shrinkHalf = idiv(g * 3, 2);
-
-    const left = work.x + near;
-    const right = work.x + halfW + mid;
-    const top = work.y + near;
-    const bottom = work.y + halfH + mid;
-    const fullW = work.w - near * 2;
-    const fullH = work.h - near * 2;
-    const halfWidth = halfW - shrinkHalf;
-    const halfHeight = halfH - shrinkHalf;
-
-    switch (corner) {
-        case TILED_TOP:          return { x: left,  y: top,    w: fullW,     h: halfHeight };
-        case TILED_BOTTOM:       return { x: left,  y: bottom, w: fullW,     h: halfHeight };
-        case TILED_LEFT:         return { x: left,  y: top,    w: halfWidth, h: fullH };
-        case TILED_RIGHT:        return { x: right, y: top,    w: halfWidth, h: fullH };
-        case TILED_TOP_LEFT:     return { x: left,  y: top,    w: halfWidth, h: halfHeight };
-        case TILED_TOP_RIGHT:    return { x: right, y: top,    w: halfWidth, h: halfHeight };
-        case TILED_BOTTOM_LEFT:  return { x: left,  y: bottom, w: halfWidth, h: halfHeight };
-        case TILED_BOTTOM_RIGHT: return { x: right, y: bottom, w: halfWidth, h: halfHeight };
-        default: return null;
-    }
 }
 
 // A zero in min or max means "unset" upstream and is ignored.
@@ -903,24 +839,14 @@ export function convertToStack(d) {
 }
 
 export function stackAdd(d, refs, idx) {
-    const list = Array.isArray(refs) ? refs : [refs];
-    if (idx === null || idx === undefined) d.windows.push(...list);
-    else d.windows.splice(idx, 0, ...list);
+    if (idx === null || idx === undefined) d.windows.push(...refs);
+    else d.windows.splice(idx, 0, ...refs);
     syncActive(d);
 }
 
 export function stackSetActive(d, idx) {
     d.active = idx;
     syncActive(d);
-}
-
-// Clamped, not wrapped: running off the end ejects a window (handle_move), so wrapping would hide that.
-export function stackCycle(d, step) {
-    const next = d.active + step;
-    if (next < 0 || next >= d.windows.length) return false;
-    d.active = next;
-    syncActive(d);
-    return true;
 }
 
 export const STACK_HANDLED = "handled", STACK_MOVE_OUT = "move-out", STACK_DEFAULT = "default";
@@ -982,7 +908,7 @@ export function toggleStacking(root, n, outputSize) {
 // A fixed size (min == max) gives a window away as untileable whatever it calls itself (is_dialog :20).
 export function isDialog(desc) {
     if (!desc) return false;
-    if (desc.transient || desc.modal || desc.dialog || desc.override) return true;
+    if (desc.transient || desc.modal || desc.dialog) return true;
 
     const mn = desc.minSize, mx = desc.maxSize;
     if (mn && mx && (mn.w > 0 || mn.h > 0) && mn.w === mx.w && mn.h === mx.h) return true;
@@ -993,14 +919,8 @@ export function isDialog(desc) {
 // rule does not silently do nothing.
 export function compileExceptions(rules, onBad) {
     const out = [];
-    for (const rule of rules || []) {
-        const appid = rule.appid === undefined ? "" : String(rule.appid);
-        const titles = Array.isArray(rule.titles)
-            ? rule.titles
-            : [rule.title === undefined ? "" : rule.title];
-
-        for (const raw of titles) {
-            const title = raw === undefined || raw === null ? "" : String(raw);
+    for (const { appid, titles } of rules) {
+        for (const title of titles) {
             let a, t;
             try {
                 a = new RegExp(appid);
@@ -1071,10 +991,8 @@ export const DEFAULT_EXCEPTIONS = [
 // AND within a rule, OR across rules: the same index must match in both RegexSets. An empty pattern
 // matches everything, so a rule with both fields empty floats every window, as upstream.
 export function hasFloatingException(exceptions, appId, title) {
-    const id = appId === undefined || appId === null ? "" : String(appId);
-    const t = title === undefined || title === null ? "" : String(title);
-    for (const rule of exceptions || []) {
-        if (rule.appid.test(id) && rule.title.test(t)) return true;
+    for (const rule of exceptions) {
+        if (rule.appid.test(appId) && rule.title.test(title)) return true;
     }
     return false;
 }

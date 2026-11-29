@@ -5,6 +5,8 @@ class TilingGeometryAnimation {
         effect.configChanged.connect(this.loadConfig.bind(this));
         effects.windowAdded.connect(this.manage.bind(this));
         effects.windowClosed.connect(this.forget.bind(this));
+        effect.animationEnded.connect(this.onAnimationEnded.bind(this));
+        effects.windowDataChanged.connect(this.onWindowDataChanged.bind(this));
         for (const window of effects.stackingOrder) {
             this.manage(window);
         }
@@ -59,7 +61,32 @@ class TilingGeometryAnimation {
         if (window.tgAnim) {
             cancel(window.tgAnim);
             delete window.tgAnim;
+            this.restoreForceBlurState(window);
         }
+    }
+
+    // The blur effect skips transformed windows unless forced, so translucent windows would lose
+    // their blur for the whole animation (same approach as the built-in maximize effect).
+    restoreForceBlurState(window) {
+        window.setData(Effect.WindowForceBlurRole, null);
+    }
+
+    onAnimationEnded(window) {
+        delete window.tgAnim;
+        this.restoreForceBlurState(window);
+    }
+
+    // The scale effect clears the role when its shorter open animation ends, while ours is still running.
+    onWindowDataChanged(window, role) {
+        if (role === Effect.WindowForceBlurRole && window.tgAnim && !window.tgForcingBlur) {
+            this.forceBlur(window);
+        }
+    }
+
+    forceBlur(window) {
+        window.tgForcingBlur = true;
+        window.setData(Effect.WindowForceBlurRole, true);
+        window.tgForcingBlur = false;
     }
 
     onGeometryChanged(window, oldGeometry) {
@@ -81,9 +108,8 @@ class TilingGeometryAnimation {
             this.trace("skip first placement " + what);
             return;
         }
-        // Not an exact comparison: with fractional display scaling a window is snapped to the device
-        // pixel grid, so re-applying the geometry it already has still counts as a change. Animating
-        // those is what makes a window flicker while the layout is being recalculated.
+        // Not exact: fractional scaling snaps to the device pixel grid, so re-applying the same geometry
+        // reads as a change, and animating it makes windows flicker during relayout.
         if (Math.abs(oldGeometry.x - newGeometry.x) < 1 && Math.abs(oldGeometry.y - newGeometry.y) < 1 &&
             Math.abs(oldGeometry.width - newGeometry.width) < 1 && Math.abs(oldGeometry.height - newGeometry.height) < 1) {
             return;
@@ -116,6 +142,7 @@ class TilingGeometryAnimation {
                 curve: QEasingCurve.OutQuint
             }]
         });
+        this.forceBlur(window);
     }
 }
 

@@ -1,0 +1,127 @@
+// Map of the cases of cosmic-comp's TilingLayout::move_current_node, ported to the fork tree.
+import assert from 'node:assert';
+import { createWorld, show as showList } from './harness/fake-kwin.mjs';
+
+const W = await createWorld(process.argv, { dynamic: true });
+const { P, desks, focus } = W;
+const open = (cls) => W.open(cls);
+const show = (...l) => showList(l);
+// Each case starts on its own workspace so the previous layout cannot leak into it.
+function fresh(...names) {
+  W.ws.createDesktop(desks.length);
+  W.swipeTo(desks[desks.length - 1]);
+  return names.map(open);
+}
+const sameRow = (a, b) => Math.round(a._g.y) === Math.round(b._g.y) && Math.round(a._g.height) === Math.round(b._g.height);
+const sameCol = (a, b) => Math.round(a._g.x) === Math.round(b._g.x) && Math.round(a._g.width) === Math.round(b._g.width);
+const full = (w) => Math.round(w._g.x) === 8 && Math.round(w._g.width) === 1584;
+
+// 1. the fork runs across the key, so the window leaves it: stacked, the focused one on top
+{
+  const [a, b] = fresh('a', 'b');
+  assert.ok(sameRow(a, b) && a._g.x < b._g.x, '1 start: ' + show(a, b));
+  focus(b);
+  P.action('window-up');
+  console.log('1 side by side + up:', show(a, b));
+  assert.ok(sameCol(a, b) && full(a) && full(b), 'stacked over the full width');
+  assert.ok(b._g.y < a._g.y, 'the focused window is on top');
+}
+
+{
+  const [a, b] = fresh('a', 'b');
+  focus(b);
+  P.action('window-down');
+  console.log('2 side by side + down:', show(a, b));
+  assert.ok(sameCol(a, b) && a._g.y < b._g.y, 'the focused window is at the bottom');
+}
+
+{
+  const [a, b] = fresh('a', 'b');
+  focus(b);
+  P.action('window-up');
+  P.action('window-left');        // now the fork is vertical and the direction horizontal
+  console.log('3 stacked + left:', show(a, b));
+  assert.ok(sameRow(a, b) && b._g.x < a._g.x, 'side by side with the focused one on the left');
+}
+
+// 4. a split along the key with a window neighbour: they swap and keep sizes (COSMIC Data::swap_windows)
+{
+  const [a, b] = fresh('a', 'b');
+  focus(a);
+  // Meta+R toggles resize mode on the same arrow registrations: kglobalaccel cannot hand a chord out twice.
+  P.action('resize');
+  P.action('focus-right');        // a grows, b shrinks
+  P.action('resize');
+  const wa = Math.round(a._g.width), wb = Math.round(b._g.width);
+  assert.notEqual(wa, wb, '4 the split is uneven: ' + show(a, b));
+  P.action('window-right');
+  console.log('4 swap keeping sizes:', show(a, b));
+  assert.ok(b._g.x < a._g.x, 'they traded places');
+  assert.equal(Math.round(a._g.width), wa, 'a kept its width');
+  assert.equal(Math.round(b._g.width), wb, 'b kept its width');
+}
+
+{
+  const [a, b] = fresh('a', 'b');
+  focus(b);
+  const c = open('c');
+  assert.ok(sameCol(b, c) && b._g.y < c._g.y && a._g.x < b._g.x, '5 start: ' + show(a, b, c));
+  focus(a);
+  P.action('window-right');
+  console.log('5 into a perpendicular group:', show(a, b, c));
+  assert.ok(full(a) && full(b) && full(c), 'the three share the full width');
+  assert.ok(b._g.y < a._g.y && a._g.y < c._g.y, 'a landed between b and c');
+}
+
+{
+  const [a, b] = fresh('a', 'b');
+  focus(a);
+  const c = open('c');
+  assert.ok(sameCol(a, c) && a._g.y < c._g.y, '6 start: ' + show(a, c, b));
+  focus(c);
+  P.action('window-down');
+  console.log('6 out of the group and down:', show(a, b, c));
+  assert.ok(full(c), 'c took the whole bottom row');
+  assert.ok(sameRow(a, b) && a._g.y < c._g.y && b._g.y < c._g.y, 'a and b share the row above');
+}
+
+// 7. four presses, not three: an N-ary group holds all three siblings at once, and
+//    move_current_node only swaps when len == 2 (:1611).
+{
+  const [a, b] = fresh('a', 'b');
+  focus(a);
+  const c = open('c');
+  focus(a);
+  P.action('window-right');
+  console.log('7 after the first right:', show(c, a, b));
+  assert.ok(sameRow(c, a) && c._g.x < a._g.x && a._g.x < b._g.x, 'c | a | b');
+  P.action('window-right');
+  console.log('7 after the second right:', show(c, a, b));
+  assert.ok(c._g.x < a._g.x && a._g.x < b._g.x, 'still c | a | b, now all three in one group');
+  P.action('window-right');
+  console.log('7 after the third right:', show(c, a, b));
+  assert.ok(c._g.x < a._g.x && a._g.x < b._g.x, 'order unchanged, but a and b now share a group');
+  assert.ok(a._g.width < c._g.width, 'a and b split what was b\'s slot: ' + show(c, a, b));
+  P.action('window-right');
+  console.log('7 after the fourth right:', show(c, b, a));
+  assert.ok(b._g.x < a._g.x, 'a moved past b');
+}
+
+// 8. at the tree edge the window changes workspace; up and down have no workspace there, so they stop
+{
+  const [a, b] = fresh('a', 'b');
+  const desktops = desks.length;
+  focus(a);
+  P.action('window-up');
+  const stacked = show(a, b);
+  P.action('window-up');
+  console.log('8 up at the edge:', show(a, b));
+  assert.equal(show(a, b), stacked, 'nothing changed');
+  assert.equal(desks.length, desktops, 'no workspace was created');
+  P.action('window-left');        // vertical fork, horizontal direction: a takes the left half
+  P.action('window-left');
+  console.log('8 left at the edge: desktops=' + desks.length, show(a, b));
+  assert.equal(desks.length, desktops, 'the workspace to the left already existed');
+  assert.notEqual(a.desktops[0].id, b.desktops[0].id, 'a left the workspace');
+}
+

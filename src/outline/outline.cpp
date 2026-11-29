@@ -1,5 +1,8 @@
 #include "outline.h"
 
+#include "kwin/input.h"
+#include "kwin/options.h"
+#include "kwin/pointer_input.h"
 #include "kwin/scene/outlinedborderitem.h"
 #include "kwin/scene/windowitem.h"
 #include "kwin/window.h"
@@ -12,6 +15,7 @@
 #include <QDBusConnection>
 #include <QDebug>
 #include <QStringList>
+#include <QUuid>
 
 namespace KWin
 {
@@ -108,6 +112,19 @@ Outline::~Outline()
     detach();
 }
 
+void Outline::StartMove(const QString &internalId)
+{
+    Workspace *ws = workspace();
+    if (!ws || !input() || !input()->pointer()) {
+        return;
+    }
+    Window *window = ws->findWindow(QUuid::fromString(internalId));
+    if (!window || window->isInteractiveMove() || window->isInteractiveResize()) {
+        return;
+    }
+    window->performMousePressCommand(Options::MouseUnrestrictedMove, input()->pointer()->pos());
+}
+
 void Outline::SetSelection(const QString &rect)
 {
     const std::optional<RectF> before = m_selection;
@@ -144,7 +161,7 @@ void Outline::loadConfig()
     // 3 is cosmic-theme's active_hint width (backend/render/mod.rs:801).
     m_thickness = config.readEntry("Thickness", 3);
     m_radius = config.readEntry("Radius", -1);
-    m_fallbackRadius = qMax(0, config.readEntry("FallbackRadius", 8));
+    m_fallbackRadius = qMax(0, config.readEntry("FallbackRadius", 4));
     m_debug = config.readEntry("Debug", false);
 
     // Unset colour means the accent, as in cosmic-comp (theme.rs:15). General/AccentColor first: Plasma
@@ -235,7 +252,17 @@ Window *Outline::anchorFor(const RectF &sel) const
     return nullptr;
 }
 
-BorderOutline Outline::outlineFor(const Window *anchor) const
+BorderOutline Outline::outlineFor(const Window *anchor, bool squareTop) const
+{
+    const BorderOutline round = roundOutlineFor(anchor);
+    if (!squareTop) {
+        return round;
+    }
+    const BorderRadius r = round.radius();
+    return BorderOutline(m_thickness, m_color, BorderRadius(0, 0, r.bottomRight(), r.bottomLeft()));
+}
+
+BorderOutline Outline::roundOutlineFor(const Window *anchor) const
 {
     // The radius is the inner one (itemrenderer_opengl.cpp:285-287); the outer curve widens by one thickness itself.
     if (m_radius < 0) {
@@ -311,7 +338,8 @@ void Outline::refresh()
                sel->width(), sel->height(), sel->x(), sel->y(),
                inner.width(), inner.height(), inner.x(), inner.y(), m_item ? 1 : 0);
     }
-    const BorderOutline outline = outlineFor(anchor);
+    // A selection reaching above its window covers a stack's tab bar, which is square.
+    const BorderOutline outline = outlineFor(anchor, inner.y() < -0.5);
     if (!m_item) {
         m_item = std::make_unique<OutlinedBorderItem>(inner, outline, host);
         // Above the contents: a client that refused its size draws past the slot edge, and the line must win.
