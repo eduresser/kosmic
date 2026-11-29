@@ -107,7 +107,7 @@ sh -n "$ROOT/install.d/kosmic-open" && ok "kosmic-open" || bad "kosmic-open does
 
 say "sims"
 n=0
-for t in "$COMP"/tests/*.mjs; do
+for t in "$COMP"/tests/*.test.mjs; do
   [ -e "$t" ] || continue
   if "$NODE" "$t" "$TILER" "$KEYMAP"; then
     ok "$(basename "$t")"
