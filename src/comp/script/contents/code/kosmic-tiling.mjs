@@ -258,8 +258,8 @@ function minAlong(n, o) {
         for (const c of n.children) { const v = minAlong(c, o); sum += v; max = Math.max(max, v); }
         return d.orientation === o ? sum : max;
     }
-    const floor = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
-    let v = floor;
+    // The floor stands in for a window that says nothing; one that declares or has shown its own minimum is taken at its word.
+    let v = 0;
     if (!C.isPlaceholder(d)) {
         for (const ref of d.windows) {
             const w = winOf(ref);
@@ -267,8 +267,9 @@ function minAlong(n, o) {
             const k = minimums.get(ref), dm = declaredMin(w);
             v = Math.max(v, o === C.VERTICAL ? Math.max(k ? k.w : 0, dm.width) : Math.max(k ? k.h : 0, dm.height));
         }
-        if (d.stacked && o === C.HORIZONTAL) v += barH;
     }
+    if (v === 0) v = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
+    if (!C.isPlaceholder(d) && d.stacked && o === C.HORIZONTAL) v += barH;
     // Same arithmetic as measure(): half an inner gap on a side with a neighbour, a whole one otherwise.
     const near = o === C.VERTICAL ? C.LEFT : C.UP;
     const far = o === C.VERTICAL ? C.RIGHT : C.DOWN;
@@ -285,28 +286,25 @@ function fitsAlong(n, q) {
     return sum <= C.lengthOf(q, n.data.geo) && widest <= C.lengthOf(cross, n.data.geo);
 }
 
-// True when no group would flip orientation or be squeezed under its minimums, i.e. when clampSizes
-// would leave the structure alone. Needs measured geometry.
+// minAlong composes (a sum along a group, the widest across it), so the root fitting both ways means every
+// group can be sized to its children's minimums without turning any of them on its side. Needs measured geometry.
 function keepsStructure(root) {
-    for (const n of C.preOrder(root)) {
-        const d = n.data;
-        if (!C.isGroup(d) || d.sizes.length !== n.children.length) continue;
-        if (!fitsAlong(n, d.orientation)) return false;
-        const total = d.sizes.reduce((x, y) => x + y, 0);
-        let want = 0;
-        for (const c of n.children) want += minAlong(c, d.orientation);
-        if (want >= total) return false;
-    }
-    return true;
+    if (!root || !C.isGroup(root.data)) return true;
+    const g = root.data.geo;
+    return minAlong(root, C.VERTICAL) <= C.lengthOf(C.VERTICAL, g) &&
+        minAlong(root, C.HORIZONTAL) <= C.lengthOf(C.HORIZONTAL, g);
 }
 
 function clampSizes(root) {
     let changed = false, infeasible = false;
     if (!root) return { changed, infeasible };
 
-    // Leaves first: a group's minimum depends on its children's orientation (reversed pre-order).
+    // Leaves first: a group's minimum depends on its children's orientation (reversed pre-order). Only a layout
+    // that cannot fit as it stands turns groups: when it can, resizing alone does it, and a group judged on the
+    // share it has now (half, for one just made) would be turned although its neighbours could give way.
     const groups = C.preOrder(root).filter((n) => C.isGroup(n.data) && n.data.sizes.length === n.children.length);
-    for (let k = groups.length - 1; k >= 0; k--) {
+    const fits = keepsStructure(root);
+    for (let k = groups.length - 1; k >= 0 && !fits; k--) {
         const n = groups[k], d = n.data;
         const o = d.orientation;
         const other = o === C.VERTICAL ? C.HORIZONTAL : C.VERTICAL;
@@ -803,11 +801,15 @@ function resizeStep(dir) {
     resizeAmount = Math.min(resizeAmount + RESIZE_BY, RESIZE_TO);
     const axis = AXIS[dir];
     const towards = axis.grow ? C.OUTWARDS : C.INWARDS;
+    // A seam can move and still be put back by clampSizes when the neighbour sits on its own minimum; only a
+    // size that actually changed counts, otherwise the other side is tried.
     for (const edge of axis.edges) {
+        const was = C.copyGeo(n.data.geo);
         const r = C.resize(sp.tiling, n, towards, edge, resizeAmount);
         if (!r.changed) continue;
         layoutOf(refOf(w));
-        return;
+        const now = n.data.geo;
+        if (now.w !== was.w || now.h !== was.h) return;
     }
 }
 
@@ -839,8 +841,53 @@ function doSwap(fromRef) {
     if (back) ws.activeWindow = back;
 }
 
-// Only left and right continue past the tree edge (workspaces are a horizontal strip); COSMIC would
-// fall back to MoveToOutput on up and down.
+// The strip's own axis continues past the tree edge, as in cosmic-comp (workspace_layout: left/right for
+// a horizontal strip, up/down for a vertical one); the other axis would be MoveToOutput there. KWin says
+// which one it is through the desktop grid; with a single desktop there is nothing to tell, so the last answer stands (horizontal at first).
+let stripVertical = false;
+function workspaceExit(dir) {
+    try {
+        const g = ws.desktopGridSize;
+        if (g && g.width * g.height > 1) stripVertical = g.width === 1;
+    } catch (e) {}
+    const vertical = stripVertical;
+    if (vertical) {
+        if (dir === "up") return { step: -1, entry: C.UP };
+        if (dir === "down") return { step: 1, entry: C.DOWN };
+        return null;
+    }
+    if (dir === "left") return { step: -1, entry: C.LEFT };
+    if (dir === "right") return { step: 1, entry: C.RIGHT };
+    return null;
+}
+
+// A copy to try a move on: the real tree is only touched once the move is known to stand.
+function cloneTree(root, focused) {
+    let mapped = null;
+    const copy = (n, parent) => {
+        const d = Object.assign({}, n.data);
+        if (d.sizes) d.sizes = d.sizes.slice();
+        if (d.windows) d.windows = d.windows.slice();
+        if (d.geo) d.geo = C.copyGeo(d.geo);
+        const c = C.node(d);
+        c.parent = parent;
+        if (n === focused) mapped = c;
+        for (const k of n.children) c.children.push(copy(k, c));
+        return c;
+    };
+    return { root: copy(root, null), focused: mapped };
+}
+
+function stepFits(sp, n, dir, key) {
+    const area = areaOf(key);
+    if (!area) return true;
+    const t = cloneTree(sp.tiling, n);
+    if (!t.focused) return true;
+    const r = C.moveCurrentNode(t.root, t.focused, DIR_OF[dir]);
+    if (r.result !== C.MOVE_DONE || r.shiftFocus) return true;
+    return keepsStructure(C.measure(r.root, area, { outer: outer, inner: inner }).root);
+}
+
 const MAX_MOVE_HOPS = 16;
 function moveWindow(dir) {
     const w = ws.activeWindow;
@@ -851,14 +898,18 @@ function moveWindow(dir) {
     const n = sp ? selectedNode() : null;
     if (n) {
         const fitted = !group && keepsStructure(sp.tiling);
+        const exit = workspaceExit(dir);
+        // Without a workspace to fall back on, a step the minimums cannot fit is not taken: clampSizes would turn
+        // the group on its side, and down would come out as right.
+        if (fitted && !exit && !stepFits(sp, n, dir, homeOf.get(ref))) return;
         let r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
         sp.tiling = r.root;
         // cosmic-comp has no minimum sizes, so every step it takes is valid there. Here a step the windows'
         // minimums cannot fit would be flipped straight back by clampSizes and the window would never get
-        // anywhere: such a step is skipped and the next one taken, down to the neighbouring workspace. A layout
+        // anywhere: such a step is skipped and the next one taken, down to the neighbouring workspace, which only the strip's own axis has. A layout
         // that was already over its minimums is not the move's doing, and then every step stands.
         let hopped = false;
-        for (let hop = 0; hop < MAX_MOVE_HOPS && fitted && !r.shiftFocus && r.result === C.MOVE_DONE; hop++) {
+        for (let hop = 0; hop < MAX_MOVE_HOPS && fitted && exit && !r.shiftFocus && r.result === C.MOVE_DONE; hop++) {
             const area = areaOf(homeOf.get(ref));
             if (!area) break;
             sp.tiling = C.measure(sp.tiling, area, { outer: outer, inner: inner }).root;
@@ -883,8 +934,8 @@ function moveWindow(dir) {
         // The fallback is the neighbouring workspace, a move for one window and never for a selected group.
         if (group) return;
     }
-    if (dir === "left") moveToWorkspace(-1, C.LEFT);
-    else if (dir === "right") moveToWorkspace(1, C.RIGHT);
+    const out = workspaceExit(dir);
+    if (out) moveToWorkspace(out.step, out.entry);
 }
 
 function syncRefs(sp, key) {
