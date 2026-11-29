@@ -942,7 +942,36 @@ function growAcross(root, f, d) {
     return root;
 }
 
-// { grow }, { steps, further }, { none } for a key that does nothing, or null for one unplanned step.
+// The layout a window gets when it comes back from the neighbouring workspace: half the strip at its edge.
+function halveAtEdge(root, f, d, area) {
+    const along = (d === C.LEFT || d === C.RIGHT) ? C.VERTICAL : C.HORIZONTAL;
+    const edge = before(d) ? 0 : 1;
+    if (root === f || !f.parent) return null;
+    if (C.isGroup(root.data) && root.data.orientation === along && root.children.length === 2 && root.children[edge] === f) return null;
+    const was = C.lengthOf(along, f.data.geo || C.INITIAL_GEO);
+    const total = C.lengthOf(along, root.data.geo);
+    const geo = C.copyGeo(root.data.geo);
+
+    const p = f.parent;
+    C.removeWindow(p.data, C.detach(f));
+    let rest = root;
+    if (p.children.length === 1) {
+        const only = p.children[0];
+        const up = p.parent;
+        if (up) C.insertChild(up, only, C.detach(p));
+        else { C.detach(only); rest = only; }
+    }
+
+    const g = C.node(C.newGroup(along, geo));
+    for (const c of edge ? [rest, f] : [f, rest]) C.appendChild(g, c);
+    const size = (mine) => { g.data.sizes = edge ? [total - mine, mine] : [mine, total - mine]; };
+    size(C.idiv(total, 2));
+    if (!fitsIn(g, area)) size(total - minAlong(rest, along));
+    if (g.data.sizes[edge] <= was + inner || !fitsIn(g, area)) return null;
+    return g;
+}
+
+// { grow }, { steps, half }, { steps, further }, { none } for a key that does nothing, or null for one unplanned step.
 const MAX_MOVE_HOPS = 16;
 function planMove(sp, n, dir, key, exit) {
     const area = areaOf(key);
@@ -964,7 +993,12 @@ function planMove(sp, n, dir, key, exit) {
         const r = C.moveCurrentNode(root, t.focused, d);
         root = r.root;
         if (r.result === C.MOVE_NONE) return k === 1 ? { none: true } : null;
-        if (r.result === C.MOVE_FURTHER) return exit ? { steps: k - 1, further: true } : { none: true };
+        if (r.result === C.MOVE_FURTHER) {
+            if (!exit) return { none: true };
+            const c = cloneTree(root, t.focused);
+            if (c.focused && halveAtEdge(c.root, c.focused, d, area)) return { steps: k - 1, half: true };
+            return { steps: k - 1, further: true };
+        }
         if (r.shiftFocus) return { steps: k };
         if (ref && settledRect(root, area, ref) === start) continue;
         if (fitsIn(root, area)) return { steps: k };
@@ -992,6 +1026,10 @@ function moveWindow(dir) {
             for (let k = 0; k < plan.steps; k++) {
                 r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
                 sp.tiling = r.root;
+            }
+            if (plan.half) {
+                sp.tiling = halveAtEdge(sp.tiling, n, DIR_OF[dir], areaOf(homeOf.get(ref))) || sp.tiling;
+                r = { result: C.MOVE_DONE };
             }
             // Creating the workspace relays out before the window leaves, which would undo the skipped steps.
             if (plan.further) {

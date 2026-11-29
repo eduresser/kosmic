@@ -1,6 +1,6 @@
 // Three windows side by side before the third leaves: as cosmic-comp, the press that takes a window out of
-// its nested group and evens the columns is a step of its own; when the minimums leave no room for three, the
-// window goes straight to the next workspace.
+// its nested group and evens the columns is a step of its own; at the edge the window first takes half the strip.
+// When the minimums leave no room for three and it already has half, it goes straight to the next workspace.
 import assert from 'node:assert';
 let FAKE_T = 0; Date.now = () => FAKE_T;
 globalThis.Qt = { rect: (x, y, w, h) => ({ x, y, width: w, height: h }) };
@@ -69,7 +69,11 @@ console.log('2', show([a, b, c]));
 const ws3 = [a, b, c].map((w) => w._g.width);
 assert.ok(Math.max(...ws3) - Math.min(...ws3) <= 4 && deskOf(c) === deskOf(a), '2 the next press evens the three columns: ' + show([a, b, c]));
 P.action('window-right'); tick();
-assert.notEqual(deskOf(c), deskOf(a), '3 only then does c leave for the next workspace');
+console.log('3', show([a, b, c]));
+assert.ok(Math.abs(c._g.width - 2 * a._g.width) <= 20 && Math.abs(a._g.width - b._g.width) <= 4 && deskOf(c) === deskOf(a),
+  '3 at the edge, c takes half the strip, as when it comes back from the next workspace: ' + show([a, b, c]));
+P.action('window-right'); tick();
+assert.notEqual(deskOf(c), deskOf(a), '4 only then does c leave for the next workspace');
 
 for (const w of wins.splice(0)) ws.windowRemoved.emit(w);
 tick();
@@ -78,7 +82,7 @@ const x = open('wide1', MIN), y = open('wide2', MIN), z = open('wide3', MIN);
 tick();
 focus(z);
 P.action('window-right'); tick();
-console.log('4', show([x, y, z]));
-assert.notEqual(deskOf(z), deskOf(x), '4 three 700px columns do not fit: z leaves on the first press');
-assert.equal(deskOf(y), deskOf(x), '4 and nobody else does');
+console.log('5', show([x, y, z]));
+assert.notEqual(deskOf(z), deskOf(x), '5 three 700px columns do not fit and z already has half: it leaves on the first press');
+assert.equal(deskOf(y), deskOf(x), '5 and nobody else does');
 console.log('OK sim40');
