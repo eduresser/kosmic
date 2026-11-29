@@ -258,8 +258,8 @@ function minAlong(n, o) {
         for (const c of n.children) { const v = minAlong(c, o); sum += v; max = Math.max(max, v); }
         return d.orientation === o ? sum : max;
     }
-    const floor = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
-    let v = floor;
+    // Below the floor a slot is unusable even when the client says it would accept less.
+    let v = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
     if (!C.isPlaceholder(d)) {
         for (const ref of d.windows) {
             const w = winOf(ref);
@@ -267,8 +267,8 @@ function minAlong(n, o) {
             const k = minimums.get(ref), dm = declaredMin(w);
             v = Math.max(v, o === C.VERTICAL ? Math.max(k ? k.w : 0, dm.width) : Math.max(k ? k.h : 0, dm.height));
         }
-        if (d.stacked && o === C.HORIZONTAL) v += barH;
     }
+    if (!C.isPlaceholder(d) && d.stacked && o === C.HORIZONTAL) v += barH;
     // Same arithmetic as measure(): half an inner gap on a side with a neighbour, a whole one otherwise.
     const near = o === C.VERTICAL ? C.LEFT : C.UP;
     const far = o === C.VERTICAL ? C.RIGHT : C.DOWN;
@@ -285,13 +285,23 @@ function fitsAlong(n, q) {
     return sum <= C.lengthOf(q, n.data.geo) && widest <= C.lengthOf(cross, n.data.geo);
 }
 
+// minAlong sums along a group and takes the widest across, so a root that fits means every group fits.
+function keepsStructure(root) {
+    if (!root || !C.isGroup(root.data)) return true;
+    const g = root.data.geo;
+    return minAlong(root, C.VERTICAL) <= C.lengthOf(C.VERTICAL, g) &&
+        minAlong(root, C.HORIZONTAL) <= C.lengthOf(C.HORIZONTAL, g);
+}
+
 function clampSizes(root) {
     let changed = false, infeasible = false;
     if (!root) return { changed, infeasible };
 
     // Leaves first: a group's minimum depends on its children's orientation (reversed pre-order).
+    // A new group starts at half its parent and would be turned although its neighbours could give way.
     const groups = C.preOrder(root).filter((n) => C.isGroup(n.data) && n.data.sizes.length === n.children.length);
-    for (let k = groups.length - 1; k >= 0; k--) {
+    const fits = keepsStructure(root);
+    for (let k = groups.length - 1; k >= 0 && !fits; k--) {
         const n = groups[k], d = n.data;
         const o = d.orientation;
         const other = o === C.VERTICAL ? C.HORIZONTAL : C.VERTICAL;
@@ -788,11 +798,14 @@ function resizeStep(dir) {
     resizeAmount = Math.min(resizeAmount + RESIZE_BY, RESIZE_TO);
     const axis = AXIS[dir];
     const towards = axis.grow ? C.OUTWARDS : C.INWARDS;
+    // clampSizes puts the seam back when the neighbour sits on its own minimum.
     for (const edge of axis.edges) {
+        const was = C.copyGeo(n.data.geo);
         const r = C.resize(sp.tiling, n, towards, edge, resizeAmount);
         if (!r.changed) continue;
         layoutOf(refOf(w));
-        return;
+        const now = n.data.geo;
+        if (now.w !== was.w || now.h !== was.h) return;
     }
 }
 
@@ -824,8 +837,153 @@ function doSwap(fromRef) {
     if (back) ws.activeWindow = back;
 }
 
-// Only left and right continue past the tree edge (workspaces are a horizontal strip); COSMIC would
-// fall back to MoveToOutput on up and down.
+function workspaceExit(dir) {
+    if (dir === "left") return { step: -1, entry: C.LEFT };
+    if (dir === "right") return { step: 1, entry: C.RIGHT };
+    return null;
+}
+
+function cloneTree(root, focused) {
+    let mapped = null;
+    const copy = (n, parent) => {
+        const d = Object.assign({}, n.data);
+        if (d.sizes) d.sizes = d.sizes.slice();
+        if (d.windows) d.windows = d.windows.slice();
+        if (d.geo) d.geo = C.copyGeo(d.geo);
+        const c = C.node(d);
+        c.parent = parent;
+        if (n === focused) mapped = c;
+        for (const k of n.children) c.children.push(copy(k, c));
+        return c;
+    };
+    return { root: copy(root, null), focused: mapped };
+}
+
+const gapsNow = () => ({ outer: outer, inner: inner });
+const fitsIn = (root, area) => keepsStructure(C.measure(root, area, gapsNow()).root);
+
+// Neighbours resizing around a window that stays put reads as a press that did nothing.
+function settledRect(root, area, ref) {
+    const t = cloneTree(root, null).root;
+    let r = C.measure(t, area, gapsNow());
+    for (let pass = 0; pass < 3 && clampSizes(r.root).changed; pass++) r = C.measure(r.root, area, gapsNow());
+    const mine = r.configures.find((c) => C.isMapped(c.node.data) && c.node.data.windows.includes(ref));
+    return mine ? rectKey(toRect(mine.geo)) : "";
+}
+
+const before = (d) => d === C.LEFT || d === C.UP;
+
+function growAcross(root, f, d) {
+    const along = (d === C.UP || d === C.DOWN) ? C.HORIZONTAL : C.VERTICAL;
+    const row = f.parent;
+    if (!row || !C.isGroup(row.data) || row.data.orientation === along) return null;
+    const col = row.parent;
+    if (!col || !C.isGroup(col.data) || col.data.orientation !== along) return null;
+    if (row.data.sizes.length !== row.children.length || col.data.sizes.length !== col.children.length) return null;
+    const ri = C.indexIn(col, row);
+    const ai = before(d) ? ri - 1 : ri + 1;
+    if (ai < 0 || ai >= col.children.length) return null;
+
+    const ahead = col.children[ai];
+    const fi = C.indexIn(row, f);
+    const rowTotal = row.data.sizes.reduce((x, y) => x + y, 0);
+    const fSize = row.data.sizes[fi];
+    const fFirst = fi * 2 < row.children.length;
+    const aSize = col.data.sizes[ai], rSize = col.data.sizes[ri];
+    const lo = Math.min(ai, ri);
+    const geo = C.copyGeo(row.data.geo || C.INITIAL_GEO);
+
+    C.detach(f);
+    row.data.sizes.splice(fi, 1);
+    C.detach(ahead);
+    C.detach(row);
+    let rest = row;
+    if (row.children.length === 1) { rest = row.children[0]; C.detach(rest); }
+
+    const pair = C.node(C.newGroup(along, C.copyGeo(geo)));
+    pair.data.sizes = before(d) ? [aSize, rSize] : [rSize, aSize];
+    for (const c of before(d) ? [ahead, rest] : [rest, ahead]) C.appendChild(pair, c);
+
+    const grown = C.node(C.newGroup(row.data.orientation, C.copyGeo(geo)));
+    grown.data.sizes = fFirst ? [fSize, rowTotal - fSize] : [rowTotal - fSize, fSize];
+    for (const c of fFirst ? [f, pair] : [pair, f]) C.appendChild(grown, c);
+
+    C.insertChild(col, grown, lo);
+    col.data.sizes.splice(lo, 2, aSize + rSize);
+    if (col.children.length > 1) return root;
+    const up = col.parent;
+    C.detach(grown);
+    if (!up) return grown;
+    const ci = C.detach(col);
+    C.insertChild(up, grown, ci);
+    return root;
+}
+
+// The layout a window gets when it comes back from the neighbouring workspace: half the strip at its edge.
+function halveAtEdge(root, f, d, area) {
+    const along = (d === C.LEFT || d === C.RIGHT) ? C.VERTICAL : C.HORIZONTAL;
+    const edge = before(d) ? 0 : 1;
+    if (root === f || !f.parent) return null;
+    if (C.isGroup(root.data) && root.data.orientation === along && root.children.length === 2 && root.children[edge] === f) return null;
+    const was = C.lengthOf(along, f.data.geo || C.INITIAL_GEO);
+    const total = C.lengthOf(along, root.data.geo);
+    const geo = C.copyGeo(root.data.geo);
+
+    const p = f.parent;
+    C.removeWindow(p.data, C.detach(f));
+    let rest = root;
+    if (p.children.length === 1) {
+        const only = p.children[0];
+        const up = p.parent;
+        if (up) C.insertChild(up, only, C.detach(p));
+        else { C.detach(only); rest = only; }
+    }
+
+    const g = C.node(C.newGroup(along, geo));
+    for (const c of edge ? [rest, f] : [f, rest]) C.appendChild(g, c);
+    const size = (mine) => { g.data.sizes = edge ? [total - mine, mine] : [mine, total - mine]; };
+    size(C.idiv(total, 2));
+    if (!fitsIn(g, area)) size(total - minAlong(rest, along));
+    if (g.data.sizes[edge] <= was + inner || !fitsIn(g, area)) return null;
+    return g;
+}
+
+// { grow }, { steps, half }, { steps, further }, { none } for a key that does nothing, or null for one unplanned step.
+const MAX_MOVE_HOPS = 16;
+function planMove(sp, n, dir, key, exit) {
+    const area = areaOf(key);
+    if (!area || !sp.tiling || !keepsStructure(sp.tiling)) return null;
+    const d = DIR_OF[dir];
+    if (!exit) {
+        const g = cloneTree(sp.tiling, n);
+        if (g.focused) {
+            const r = growAcross(g.root, g.focused, d);
+            if (r && fitsIn(r, area)) return { grow: true };
+        }
+    }
+    const t = cloneTree(sp.tiling, n);
+    if (!t.focused) return null;
+    const ref = C.isMapped(n.data) ? n.data.windows[n.data.active || 0] : null;
+    const start = settledRect(t.root, area, ref);
+    let root = t.root;
+    for (let k = 1; k <= MAX_MOVE_HOPS; k++) {
+        const r = C.moveCurrentNode(root, t.focused, d);
+        root = r.root;
+        if (r.result === C.MOVE_NONE) return k === 1 ? { none: true } : null;
+        if (r.result === C.MOVE_FURTHER) {
+            if (!exit) return { none: true };
+            const c = cloneTree(root, t.focused);
+            if (c.focused && halveAtEdge(c.root, c.focused, d, area)) return { steps: k - 1, half: true };
+            return { steps: k - 1, further: true };
+        }
+        if (r.shiftFocus) return { steps: k };
+        if (ref && settledRect(root, area, ref) === start) continue;
+        if (fitsIn(root, area)) return { steps: k };
+        if (!exit) return { none: true };
+    }
+    return { none: true };
+}
+
 function moveWindow(dir) {
     const w = ws.activeWindow;
     if (!w) return;
@@ -833,9 +991,32 @@ function moveWindow(dir) {
     const sp = spaceOf(ref);
     const group = !!liveSelection();
     const n = sp ? selectedNode() : null;
+    const exit = workspaceExit(dir);
     if (n) {
-        const r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
-        sp.tiling = r.root;
+        const plan = group ? null : planMove(sp, n, dir, homeOf.get(ref), !!exit);
+        if (plan && plan.none) return;
+        let r = null;
+        if (plan && plan.grow) {
+            sp.tiling = growAcross(sp.tiling, n, DIR_OF[dir]);
+            r = { result: C.MOVE_DONE };
+        } else if (plan) {
+            for (let k = 0; k < plan.steps; k++) {
+                r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
+                sp.tiling = r.root;
+            }
+            if (plan.half) {
+                sp.tiling = halveAtEdge(sp.tiling, n, DIR_OF[dir], areaOf(homeOf.get(ref))) || sp.tiling;
+                r = { result: C.MOVE_DONE };
+            }
+            // Creating the workspace relays out before the window leaves, which would undo the skipped steps.
+            if (plan.further) {
+                if (plan.steps > 0) unmapWindow(w);
+                r = { result: C.MOVE_FURTHER };
+            }
+        } else {
+            r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
+            sp.tiling = r.root;
+        }
         if (r.result === C.MOVE_DONE) {
             syncRefs(sp, homeOf.get(ref));
             layoutOf(ref);
@@ -848,8 +1029,7 @@ function moveWindow(dir) {
         // The fallback is the neighbouring workspace, a move for one window and never for a selected group.
         if (group) return;
     }
-    if (dir === "left") moveToWorkspace(-1, C.LEFT);
-    else if (dir === "right") moveToWorkspace(1, C.RIGHT);
+    if (exit) moveToWorkspace(exit.step, exit.entry);
 }
 
 function syncRefs(sp, key) {
