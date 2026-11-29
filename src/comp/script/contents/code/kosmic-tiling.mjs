@@ -306,15 +306,16 @@ function minAlong(n, o) {
     }
     // Below the floor a slot is unusable even when the client says it would accept less.
     let v = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
-    if (!C.isPlaceholder(d)) {
-        for (const ref of d.windows) {
+    const held = C.isPlaceholder(d) ? (grab && grab.dropNode === n ? grab.data : null) : d;
+    if (held) {
+        for (const ref of held.windows) {
             const w = winOf(ref);
             if (!w) continue;
             const k = minimums.get(ref), dm = declaredMin(w);
             v = Math.max(v, o === C.VERTICAL ? Math.max(k ? k.w : 0, dm.width) : Math.max(k ? k.h : 0, dm.height));
         }
     }
-    if (!C.isPlaceholder(d) && d.stacked && o === C.HORIZONTAL) v += barH;
+    if (held && held.stacked && o === C.HORIZONTAL) v += barH;
     const s = C.insets(n, GAP_INNER);
     return v + (o === C.VERTICAL ? s.l + s.r : s.t + s.b);
 }
@@ -1399,15 +1400,12 @@ function startDrag(w) {
     const n = nodeHolding(sp.tiling, ref);
     if (!n) return;
     const d = n.data;
-    if (d.windows.length > 1) {
-        removeMember(d, ref, true);
-        raise(w);
-        setStacked(ref, false);
-        grab.data = C.newMapped(ref, C.copyGeo(d.geo));
-        grab.zone = null;
-        freeze(sp);
-        layout(grab.key);
-        return;
+    // A stack travels whole, as upstream's Super+drag; the members behind the dragged one would be left
+    // standing in the old slot, so they are hidden until the drop.
+    for (const m of d.windows) {
+        const o = winOf(m);
+        if (!o || o === w) continue;
+        try { grab.hidden.push({ w: o, opacity: o.opacity }); o.opacity = 0; } catch (e) {}
     }
     grab.data = d;
     grab.phNode = n;
@@ -1630,7 +1628,7 @@ function grabStarted(w) {
     hidePreview();
     manual = true;
     pending = null;
-    grab = { w, rect: fg(w), resizing: !!w.resize, key: null, data: null, phNode: null, dropNode: null, stackTarget: null, zone: null, frozen: null, frozenRefs: null };
+    grab = { w, rect: fg(w), resizing: !!w.resize, key: null, data: null, phNode: null, dropNode: null, stackTarget: null, zone: null, frozen: null, frozenRefs: null, hidden: [] };
     if (!grab.resizing && attached(w)) startDrag(w);
     else grab.key = homeOf.get(refOf(w));
 }
@@ -1650,6 +1648,7 @@ function grabFinished(w) {
     } catch (e) {
         log("drop failed: " + e + " @ " + (e && e.stack));
     } finally {
+        for (const h of g.hidden) { try { h.w.opacity = h.opacity; } catch (e) {} }
         grab = null;
         pending = null;
         manual = false;
@@ -1785,9 +1784,18 @@ function onRemoved(w) {
         if (grab && grab.w === w) {
             const g = grab;
             grab = null; pending = null; manual = false; hidePreview();
+            for (const h of g.hidden) { try { h.w.opacity = h.opacity; } catch (e) {} }
             const sp = spaces.get(g.key);
             if (sp) {
-                dropGrabNodes(sp, g);
+                // The rest of a dragged stack goes back to its slot.
+                if (g.data && g.data.windows.length > 1) {
+                    removeMember(g.data, ref);
+                    if (g.dropNode) sp.tiling = C.unmapInternal(sp.tiling, g.dropNode);
+                    if (inTree(sp.tiling, g.phNode)) g.phNode.data = g.data;
+                    else sp.tiling = C.mapToTree(sp.tiling, C.node(g.data), null, null, sp.area);
+                } else {
+                    dropGrabNodes(sp, g);
+                }
                 homeOf.delete(ref);
                 layout(g.key);
             }
