@@ -1,56 +1,15 @@
 // Map of the cases of cosmic-comp's TilingLayout::move_current_node, ported to the fork tree.
 import assert from 'node:assert';
-let FAKE_T = 0; Date.now = () => FAKE_T;
-globalThis.Qt = { rect: (x, y, w, h) => ({ x, y, width: w, height: h }) };
-const sig = () => { const h = []; return { connect: (f) => h.push(f), emit: (...a) => h.forEach((f) => f(...a)) }; };
-const out = { name: 'o1' };
-let dn = 0;
-const mkDesk = () => ({ id: 'd' + (++dn) });
-const desks = [mkDesk()];
-let nid = 0;
-function mkWin(cls) {
-  const w = {
-    internalId: 'w' + (++nid), resourceClass: cls, normalWindow: true, transient: false, dialog: false, specialWindow: false,
-    desktops: [ws.currentDesktop], output: out, moveable: true, resizeable: true, minimized: false, fullScreen: false, move: false, resize: false,
-    skipPager: false, maximizeMode: 0, tile: null,
-    _g: { x: 100, y: 100, width: 500, height: 400 },
-    minimizedChanged: sig(), fullScreenChanged: sig(), desktopsChanged: sig(), outputChanged: sig(), frameGeometryChanged: sig(),
-    interactiveMoveResizeStarted: sig(), interactiveMoveResizeFinished: sig(), maximizedChanged: sig(),
-    setMaximize(v, h) { w.maximizeMode = (v && h) ? 3 : 0; w.maximizedChanged.emit(); },
-  };
-  Object.defineProperty(w, 'frameGeometry', {
-    get() { return w._g; },
-    set(r) { w._g = { x: r.x, y: r.y, width: r.width, height: r.height }; w.frameGeometryChanged.emit(); },
-  });
-  return w;
-}
-const wins = [];
-const ws = {
-  windowAdded: sig(), windowRemoved: sig(), windowActivated: sig(), currentDesktopChanged: sig(),
-  desktops: desks, currentDesktop: desks[0], activeWindow: null, cursorPos: { x: 0, y: 0 },
-  windowList: () => wins.slice(),
-  clientArea: () => ({ x: 0, y: 32, width: 1600, height: 968 }),
-  createDesktop(pos) { desks.splice(pos, 0, mkDesk()); },
-  removeDesktop(d) { const i = desks.indexOf(d); if (i >= 0) desks.splice(i, 1); },
-};
-const kw = { MaximizeArea: 1 };
-const ui = { activeMode: "", enforceTimer: { restart() {} } };
-const P = await import(process.argv[2]);
-P.main({ workspace: ws, kwin: kw }, { root: ui, dbg: () => {} });
+import { createWorld, show as showList } from './harness/fake-kwin.mjs';
 
-function open(cls) {
-  const w = mkWin(cls); wins.push(w);
-  ws.windowAdded.emit(w);
-  ws.activeWindow = w; ws.windowActivated.emit(w);
-  return w;
-}
-const focus = (w) => { ws.activeWindow = w; ws.windowActivated.emit(w); };
-const show = (...l) => l.map((w) => `${w.resourceClass}[${Math.round(w._g.x)},${Math.round(w._g.y)} ${Math.round(w._g.width)}x${Math.round(w._g.height)}]`).join('  ');
+const W = await createWorld(process.argv, { dynamic: true });
+const { P, desks, focus } = W;
+const open = (cls) => W.open(cls);
+const show = (...l) => showList(l);
 // Each case starts on its own workspace so the previous layout cannot leak into it.
 function fresh(...names) {
-  ws.createDesktop(desks.length);
-  ws.currentDesktop = desks[desks.length - 1];
-  ws.currentDesktopChanged.emit();
+  W.ws.createDesktop(desks.length);
+  W.swipeTo(desks[desks.length - 1]);
   return names.map(open);
 }
 const sameRow = (a, b) => Math.round(a._g.y) === Math.round(b._g.y) && Math.round(a._g.height) === Math.round(b._g.height);

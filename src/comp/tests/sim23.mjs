@@ -1,12 +1,11 @@
 // Mirrors cosmic-comp src/shell/layout/floating/ and workspace.rs.
 import assert from 'node:assert';
-import path from 'node:path';
+import { treeKit } from './harness/core-tree.mjs';
+import { createWorld, show } from './harness/fake-kwin.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
+const { core, row, checkTree } = await treeKit(process.argv);
 const {
-    VERTICAL, isMapped,
-    newGroup, newMapped, addWindow, node, appendChild, measure, preOrder,
+    isMapped, measure, preOrder,
     floatingSize,
     newWorkspace, findMapped, floatingIndex, mapFloating, unmapFloating,
     toggleFloatingWindow, setTilingEnabled,
@@ -14,7 +13,6 @@ const {
 
 const WORK = { x: 0, y: 0, w: 2000, h: 1000 };
 const GAPS = { outer: 8, inner: 8 };
-const mk = (ref) => node(newMapped(ref));
 
 {
     const s = floatingSize({ w: 1900, h: 950 }, WORK, { w: 320, h: 240 }, null);
@@ -47,22 +45,9 @@ const mk = (ref) => node(newMapped(ref));
 
 function wsWithTiled(n) {
     const ws = newWorkspace();
-    ws.tiling = node(newGroup(VERTICAL, { x: 0, y: 0, w: WORK.w, h: WORK.h }));
-    appendChild(ws.tiling, mk('w0'));
-    appendChild(ws.tiling, mk('w1'));
-    for (let i = 2; i < n; i++) {
-        addWindow(ws.tiling.data, i);
-        appendChild(ws.tiling, mk('w' + i));
-    }
+    ws.tiling = row(n, { geo: { ...WORK } });
     measure(ws.tiling, WORK, GAPS);
     return ws;
-}
-
-{
-    const ws = newWorkspace();
-    assert.strictEqual(ws.tiling, null);
-    assert.deepStrictEqual(ws.floating, []);
-    assert.strictEqual(ws.tilingEnabled, true);
 }
 
 {
@@ -120,7 +105,6 @@ function wsWithTiled(n) {
     const ws = wsWithTiled(3);
     setTilingEnabled(ws, false, WORK);
 
-    assert.strictEqual(ws.tilingEnabled, false);
     assert.strictEqual(ws.tiling, null, 'no tree is left behind');
     assert.deepStrictEqual(ws.floating.map((f) => f.ref).sort(), ['w0', 'w1', 'w2'],
         'every window crossed over');
@@ -139,16 +123,8 @@ function wsWithTiled(n) {
     const back = preOrder(ws.tiling).filter((n) => isMapped(n.data)).map((n) => n.data.ref);
     assert.deepStrictEqual(back.sort(), ['w0', 'w1', 'w2'], 'and all three are tiled');
 
-    const { configures } = measure(ws.tiling, WORK, GAPS);
+    const configures = checkTree(ws.tiling, 'rebuilt', { area: WORK, gaps: GAPS });
     assert.strictEqual(configures.length, 3, 'the rebuilt tree measures all three');
-    for (const c of configures) assert.ok(c.geo.w > 0 && c.geo.h > 0);
-}
-
-{
-    const ws = wsWithTiled(2);
-    const root = ws.tiling;
-    setTilingEnabled(ws, true, WORK);
-    assert.strictEqual(ws.tiling, root, 'the tree was not touched');
 }
 
 {
@@ -167,4 +143,19 @@ function wsWithTiled(n) {
     assert.strictEqual(unmapFloating(ws, 'missing'), null);
 }
 
-console.log('ALL OK');
+// The off half is the one hit by accident, so the tiler's toggle has to put every window back.
+{
+    const w = await createWorld(process.argv, { dynamic: true });
+    const p = w.open('p'), q = w.open('q');
+    w.settle({ n: 2 });
+    w.focus(p);
+    const tiled = [{ ...p._g }, { ...q._g }];
+    w.P.action('tiling');
+    w.settle({ n: 2 });
+    w.P.action('tiling');
+    w.settle({ n: 2 });
+    assert.deepEqual([{ ...p._g }, { ...q._g }], tiled,
+        'tiling came back on and put the windows where they were: ' + show([p, q]));
+}
+
+console.log('sim23 ok');

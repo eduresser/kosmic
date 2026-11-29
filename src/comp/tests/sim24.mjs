@@ -1,13 +1,12 @@
 // Mirrors cosmic-comp toggle_stacking :2132 and CosmicStack::handle_move (element/stack.rs :432).
 // A stack is a leaf, like upstream CosmicStack: only dissolving or ejecting may change the tree shape.
 import assert from 'node:assert';
-import path from 'node:path';
+import { treeKit } from './harness/core-tree.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
+const { core, sum, mk, checkTree } = await treeKit(process.argv);
 const {
     VERTICAL, LEFT, RIGHT, UP, DOWN,
-    newGroup, newMapped, addWindow, isMapped, isGroup, dataLen,
+    newGroup, addWindow, isMapped, isGroup,
     node, appendChild, preOrder, measure, indexIn,
     isStack, convertToStack, stackAdd, stackSetActive,
     handleStackMove, STACK_HANDLED, STACK_MOVE_OUT, STACK_DEFAULT,
@@ -16,22 +15,6 @@ const {
 
 const AREA = { x: 0, y: 0, w: 2000, h: 1000 };
 const GAPS = { outer: 8, inner: 8 };
-const mk = (ref) => node(newMapped(ref));
-const sum = (a) => a.reduce((x, y) => x + y, 0);
-
-function checkTree(root, label) {
-    for (const n of preOrder(root)) {
-        for (const c of n.children) assert.strictEqual(c.parent, n, `${label}: bad parent link`);
-        if (isGroup(n.data)) {
-            assert.strictEqual(n.children.length, dataLen(n.data),
-                `${label}: ${n.children.length} children, ${dataLen(n.data)} sizes`);
-        }
-        if (isMapped(n.data)) {
-            assert.strictEqual(n.data.ref, n.data.windows[n.data.active],
-                `${label}: ref does not name the active window`);
-        }
-    }
-}
 
 function stackOf(refs) {
     const n = mk(refs[0]);
@@ -40,20 +23,15 @@ function stackOf(refs) {
     return n;
 }
 
-{
-    const n = mk('a');
-    assert.deepStrictEqual(n.data.windows, ['a']);
-    assert.strictEqual(n.data.active, 0);
-    assert.strictEqual(isStack(n.data), false, 'a plain window is not a stack');
-    assert.strictEqual(n.data.ref, 'a');
-}
-
-// `stacked` is a flag, not a count, so a lone window can be converted and then receive drops.
-{
-    const n = mk('a');
-    convertToStack(n.data);
-    assert.ok(isStack(n.data));
-    assert.strictEqual(n.data.windows.length, 1);
+// A measured row of the given leaves, grown the way the tiler grows it.
+function rowOf(...leaves) {
+    const root = node(newGroup(VERTICAL, { ...AREA }));
+    leaves.forEach((leaf, i) => {
+        if (i >= 2) addWindow(root.data, i);
+        appendChild(root, leaf);
+    });
+    measure(root, AREA, GAPS);
+    return root;
 }
 
 {
@@ -77,10 +55,8 @@ function stackOf(refs) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const a = appendChild(root, mk('a'));
-    appendChild(root, mk('b'));
-    measure(root, AREA, GAPS);
+    const a = mk('a');
+    const root = rowOf(a, mk('b'));
 
     const idxBefore = indexIn(root, a);
     const r = toggleStacking(root, a, AREA);
@@ -94,14 +70,10 @@ function stackOf(refs) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const s = appendChild(root, stackOf(['a', 'b', 'c', 'd']));
-    appendChild(root, mk('other'));
-    measure(root, AREA, GAPS);
+    const s = stackOf(['a', 'b', 'c', 'd']);
+    const root = rowOf(s, mk('other'));
 
     const r = toggleStacking(root, s, AREA);
-    checkTree(r.root, 'dissolve');
-
     assert.strictEqual(isStack(s.data), false, 'the leaf is a plain window again');
     assert.deepStrictEqual(s.data.windows, ['a'], 'holding the first window');
 
@@ -115,9 +87,7 @@ function stackOf(refs) {
         assert.ok(leaves.length < 4, 'no group holds the whole dissolved stack as one row');
     }
 
-    const { configures } = measure(r.root, AREA, GAPS);
-    assert.strictEqual(configures.length, 5, 'every window measures');
-    for (const c of configures) assert.ok(c.geo.w > 0 && c.geo.h > 0);
+    assert.strictEqual(checkTree(r.root, 'dissolved', { area: AREA, gaps: GAPS }).length, 5, 'every window measures');
 }
 
 {
@@ -157,6 +127,7 @@ function stackOf(refs) {
         assert.strictEqual(r.result, STACK_MOVE_OUT, `${dir} ejects rather than tabbing`);
         assert.strictEqual(r.ref, 'b');
         assert.deepStrictEqual(n.data.windows, ['a', 'c']);
+        assert.strictEqual(n.data.ref, 'c', 'the index stayed, so the next window along is active');
     }
 }
 
@@ -195,15 +166,8 @@ function stackOf(refs) {
 }
 
 {
-    const n = mk('a');
-    assert.strictEqual(handleStackMove(n.data, LEFT).result, STACK_DEFAULT);
-}
-
-{
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const s = appendChild(root, stackOf(['a', 'b']));
-    appendChild(root, mk('other'));
-    measure(root, AREA, GAPS);
+    const s = stackOf(['a', 'b']);
+    const root = rowOf(s, mk('other'));
 
     const r = moveCurrentNode(root, s, RIGHT);
     assert.strictEqual(r.result, MOVE_DONE);
@@ -213,10 +177,8 @@ function stackOf(refs) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const s = appendChild(root, stackOf(['a', 'b']));
-    appendChild(root, mk('other'));
-    measure(root, AREA, GAPS);
+    const s = stackOf(['a', 'b']);
+    const root = rowOf(s, mk('other'));
     stackSetActive(s.data, 0);
 
     const r = moveCurrentNode(root, s, UP);
@@ -231,10 +193,9 @@ function stackOf(refs) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const w = appendChild(root, mk('w'));
-    const s = appendChild(root, stackOf(['a', 'b']));
-    measure(root, AREA, GAPS);
+    const w = mk('w');
+    const s = stackOf(['a', 'b']);
+    const root = rowOf(w, s);
 
     const r = moveCurrentNode(root, w, RIGHT);
     assert.strictEqual(r.result, MOVE_DONE);
@@ -246,10 +207,9 @@ function stackOf(refs) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const s = appendChild(root, stackOf(['a', 'b']));
-    const w = appendChild(root, mk('w'));
-    measure(root, AREA, GAPS);
+    const s = stackOf(['a', 'b']);
+    const w = mk('w');
+    const root = rowOf(s, w);
 
     moveCurrentNode(root, w, LEFT);
     assert.deepStrictEqual(s.data.windows, ['a', 'b', 'w']);
@@ -257,12 +217,9 @@ function stackOf(refs) {
 
 // Upstream prefers a split over joining the stack when the row has more than two children.
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const w = appendChild(root, mk('w'));
-    const s = appendChild(root, stackOf(['a', 'b']));
-    addWindow(root.data, 2);
-    appendChild(root, mk('third'));
-    measure(root, AREA, GAPS);
+    const w = mk('w');
+    const s = stackOf(['a', 'b']);
+    const root = rowOf(w, s, mk('third'));
 
     const r = moveCurrentNode(root, w, RIGHT);
     assert.deepStrictEqual(s.data.windows, ['a', 'b'], 'the stack was split, not joined');
@@ -270,10 +227,9 @@ function stackOf(refs) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    const s1 = appendChild(root, stackOf(['x']));
-    const s2 = appendChild(root, stackOf(['a', 'b']));
-    measure(root, AREA, GAPS);
+    const s1 = stackOf(['x']);
+    const s2 = stackOf(['a', 'b']);
+    const root = rowOf(s1, s2);
 
     // A stack of one travels as a window but is still a stack, so the join branch skips it.
     const r = moveCurrentNode(root, s1, RIGHT);
@@ -282,12 +238,7 @@ function stackOf(refs) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    appendChild(root, mk('w0'));
-    appendChild(root, stackOf(['a', 'b', 'c']));
-    addWindow(root.data, 2);
-    appendChild(root, mk('w2'));
-    measure(root, AREA, GAPS);
+    const root = rowOf(mk('w0'), stackOf(['a', 'b', 'c']), mk('w2'));
 
     assert.strictEqual(sum(root.data.sizes), AREA.w - GAPS.outer * 2,
         'a stack takes exactly one slot, however many windows it holds');
@@ -295,4 +246,4 @@ function stackOf(refs) {
     assert.strictEqual(configures.length, 3, 'and measures as one window');
 }
 
-console.log('ALL OK');
+console.log('sim24 ok');

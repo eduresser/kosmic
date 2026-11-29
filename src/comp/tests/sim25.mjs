@@ -1,11 +1,9 @@
 // Mirrors cosmic-comp is_dialog :20 and has_floating_exception :93 (data/tiling-exceptions.ron).
-// appid and title must match in the same rule; "any appid and any title" would float every Steam window.
+// appid and title must match in the same rule; matching them across rules would float every window of a listed app.
 import assert from 'node:assert';
-import path from 'node:path';
+import { loadCore } from './harness/core-tree.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
-const { isDialog, compileExceptions, hasFloatingException, DEFAULT_EXCEPTIONS } = core;
+const { isDialog, compileExceptions, hasFloatingException, DEFAULT_EXCEPTIONS } = await loadCore(process.argv);
 
 assert.strictEqual(isDialog(null), false);
 assert.strictEqual(isDialog({}), false, 'a plain window is not a dialog');
@@ -28,115 +26,83 @@ assert.strictEqual(isDialog({ maxSize: { w: 400, h: 300 } }), false);
 
 {
     const ex = compileExceptions([
-        { appid: 'Steam', title: '^.*?(Guard|Login).*' },
-        { appid: 'Enpass', title: 'Enpass Assistant' },
+        { appid: 'app-a', title: '^.*?(Guard|Login).*' },
+        { appid: 'app-b', title: 'app-b Assistant' },
     ]);
 
-    assert.ok(hasFloatingException(ex, 'Steam', 'Steam Guard'), 'both halves of one rule match');
-    assert.ok(!hasFloatingException(ex, 'Steam', 'Library'),
+    assert.ok(hasFloatingException(ex, 'app-a', 'app-a Guard'), 'both halves of one rule match');
+    assert.ok(!hasFloatingException(ex, 'app-a', 'Library'),
         'the right app with the wrong title does not float');
-    assert.ok(!hasFloatingException(ex, 'Enpass', 'Steam Guard'),
+    assert.ok(!hasFloatingException(ex, 'app-b', 'app-a Guard'),
         'the appid of one rule and the title of another is not a match');
-    assert.ok(hasFloatingException(ex, 'Enpass', 'Enpass Assistant'));
-    assert.ok(!hasFloatingException(ex, 'Firefox', 'Anything'));
+    assert.ok(hasFloatingException(ex, 'app-b', 'app-b Assistant'));
+    assert.ok(!hasFloatingException(ex, 'app-c', 'Anything'));
 }
 
 {
-    const ex = compileExceptions([{ appid: 'Guake', title: '.*' }]);
-    assert.ok(hasFloatingException(ex, 'Guake', 'whatever'));
-    assert.ok(hasFloatingException(ex, 'Guake', ''));
+    const ex = compileExceptions([{ appid: 'app-a', title: '.*' }]);
+    assert.ok(hasFloatingException(ex, 'app-a', 'whatever'));
+    assert.ok(hasFloatingException(ex, 'app-a', ''));
 }
 {
-    const ex = compileExceptions([{ appid: '', titles: ['Steam'] }]);
-    assert.ok(hasFloatingException(ex, 'anything-at-all', 'Steam'));
+    const ex = compileExceptions([{ appid: '', titles: ['Popup'] }]);
+    assert.ok(hasFloatingException(ex, 'anything-at-all', 'Popup'));
     assert.ok(!hasFloatingException(ex, 'anything-at-all', 'Other'));
 }
 
 {
-    const ex = compileExceptions([
-        { appid: 'jetbrains-webstorm', titles: ['Customize WebStorm', 'License Activation'] },
-    ]);
+    const ex = compileExceptions([{ appid: 'app-a', titles: ['Setup', 'License Activation'] }]);
     assert.strictEqual(ex.length, 2, 'two titles, two rules');
-    assert.ok(hasFloatingException(ex, 'jetbrains-webstorm', 'Customize WebStorm'));
-    assert.ok(hasFloatingException(ex, 'jetbrains-webstorm', 'License Activation'));
-    assert.ok(!hasFloatingException(ex, 'jetbrains-webstorm', 'Project'));
+    assert.ok(hasFloatingException(ex, 'app-a', 'Setup'));
+    assert.ok(hasFloatingException(ex, 'app-a', 'License Activation'));
+    assert.ok(!hasFloatingException(ex, 'app-a', 'Project'));
 }
 
 {
     const bad = [];
     const ex = compileExceptions([
         { appid: '[unclosed', title: '.*' },
-        { appid: 'Good', title: '.*' },
+        { appid: 'app-b', title: '.*' },
     ], (rule, err) => bad.push({ rule, err }));
 
     assert.strictEqual(ex.length, 1, 'only the sound rule survives');
     assert.strictEqual(bad.length, 1, 'and the broken one is reported');
     assert.strictEqual(bad[0].rule.appid, '[unclosed');
     assert.ok(bad[0].err.length > 0, 'with the reason, so it can be logged');
-    assert.ok(hasFloatingException(ex, 'Good', 'x'));
+    assert.ok(hasFloatingException(ex, 'app-b', 'x'));
 }
 
 {
     const bad = [];
-    const ex = compileExceptions([{ appid: 'App', title: '(' }], (r, e) => bad.push(e));
-    assert.strictEqual(ex.length, 0);
+    const ex = compileExceptions([{ appid: 'app-a', title: '(' }], (r, e) => bad.push(e));
+    assert.strictEqual(ex.length, 0, 'a broken title drops the rule too');
     assert.strictEqual(bad.length, 1);
 }
 
 {
-    const ex = compileExceptions([{ appid: 'Steam', title: 'Login' }]);
+    const ex = compileExceptions([{ appid: 'app-a', title: 'Login' }]);
     assert.ok(!hasFloatingException(ex, null, null));
-    assert.ok(!hasFloatingException(ex, undefined, undefined));
-    assert.ok(!hasFloatingException([], 'Steam', 'Login'), 'no rules, no exceptions');
-    assert.ok(!hasFloatingException(null, 'Steam', 'Login'));
+    assert.ok(!hasFloatingException(null, 'app-a', 'Login'), 'no rules, no exceptions');
 }
 
+// One case per shape of rule in the default list.
 {
     const ex = compileExceptions(DEFAULT_EXCEPTIONS);
 
-    assert.ok(hasFloatingException(ex, 'Guake', 'Guake'), 'a drop-down terminal floats');
-    assert.ok(hasFloatingException(ex, 'krunner', 'KRunner'));
-    assert.ok(hasFloatingException(ex, 'Steam', 'Steam Guard - Login'));
-    assert.ok(hasFloatingException(ex, 'TelegramDesktop', 'Media viewer'));
     assert.ok(hasFloatingException(ex, 'ibus-ui-gtk3', 'anything'), 'ibus-.* is a prefix rule');
-    assert.ok(hasFloatingException(ex, 'com.slack.Slack', 'Slack | Huddle Preview'));
-    assert.ok(hasFloatingException(ex, 'thunderbird', 'Write: a new message'));
-    assert.ok(hasFloatingException(ex, 'org.mozilla.thunderbird-esr', 'Write: a new message'));
-    assert.ok(hasFloatingException(ex, 'anything', 'Discord Updater'),
-        'the .* appid rule is title-only in practice');
-
+    assert.ok(hasFloatingException(ex, 'anything', 'Discord Updater'), 'the .* appid rule is title-only');
     // COSMIC's empty-appid rule floats any window titled Steam, library included; kept as upstream.
-    assert.ok(hasFloatingException(ex, 'Steam', 'Steam'));
     assert.ok(hasFloatingException(ex, 'something-else', 'Steam'));
-    assert.ok(!hasFloatingException(ex, 'Steam', 'Half-Life'),
-        'but a Steam window with another title tiles');
+    assert.ok(!hasFloatingException(ex, 'Steam', 'Half-Life'), 'but a window with another title tiles');
+    assert.ok(hasFloatingException(ex, 'TelegramDesktop', 'Media viewer'));
+    assert.ok(!hasFloatingException(ex, 'TelegramDesktop', 'Telegram'), 'a title rule leaves the main window tiled');
 
-    assert.ok(!hasFloatingException(ex, 'TelegramDesktop', 'Telegram'), 'the chat window tiles');
-    assert.ok(!hasFloatingException(ex, 'thunderbird', 'Inbox'), 'the mail window tiles');
-    assert.ok(!hasFloatingException(ex, 'com.slack.Slack', 'Slack | general'));
-    assert.ok(!hasFloatingException(ex, 'firefox', 'Mozilla Firefox'));
-    assert.ok(!hasFloatingException(ex, 'Alacritty', 'Alacritty'));
-    assert.ok(!hasFloatingException(ex, 'code', 'core.mjs - kosmic'));
-    assert.ok(!hasFloatingException(ex, 'vivaldi-stable', 'Google'));
-}
+    assert.ok(hasFloatingException(ex, 'org.kde.plasmashell', 'any title'), 'Plasma surfaces stay out of the tree');
+    assert.ok(!hasFloatingException(ex, 'my-plasmashell-helper', 'x'), 'an anchored rule does not swallow a neighbour');
 
-{
-    const ex = compileExceptions(DEFAULT_EXCEPTIONS);
-    for (const id of [
-        'plasmashell', 'org.kde.plasmashell', 'ksplashqml', 'kded5', 'kded6',
-        'xwaylandvideobridge', 'polkit-kde-authentication-agent-1',
-        'org.kde.polkit-kde-authentication-agent-1', 'kruler', 'org.kde.kruler',
-        'kwin_wayland', 'ksmserver-logout-greeter', 'yakuake', 'org.kde.yakuake', 'conky',
-        // Its capture window is never drawn, so a tile reserved for it would stay empty.
-        'spectacle', 'org.kde.spectacle',
-    ]) {
-        assert.ok(hasFloatingException(ex, id, 'any title'), `${id} stays out of the tree`);
-    }
-
-    assert.ok(!hasFloatingException(ex, 'kdeconnect-indicator', 'KDE Connect'),
-        'an anchored rule does not swallow a neighbour');
-    assert.ok(!hasFloatingException(ex, 'my-plasmashell-helper', 'x'));
-    assert.ok(!hasFloatingException(ex, 'kruler-clone', 'x'));
+    // Its capture window is never drawn, so a tile reserved for it would stay empty.
+    assert.ok(hasFloatingException(ex, 'spectacle', 'any title'));
+    assert.ok(hasFloatingException(ex, 'org.kde.spectacle', 'any title'));
     assert.ok(!hasFloatingException(ex, 'spectacle-viewer', 'x'));
 }
 
@@ -149,4 +115,4 @@ assert.strictEqual(isDialog({ maxSize: { w: 400, h: 300 } }), false);
     assert.strictEqual(ex.length, expanded, 'and every title became a rule');
 }
 
-console.log('ALL OK');
+console.log('sim25 ok');

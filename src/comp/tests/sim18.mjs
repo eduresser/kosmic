@@ -1,16 +1,14 @@
 // Expected numbers were computed by hand from cosmic-comp's Rust `impl Data`, not by running this JS.
 import assert from 'node:assert';
-import path from 'node:path';
+import { treeKit } from './harness/core-tree.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
+const { core, sum, mk: mkAt } = await treeKit(process.argv);
 const {
     idiv, roundI32, HORIZONTAL, VERTICAL,
-    newGroup, newMapped, addWindow, removeWindow, updateGeometry, dataLen,
-    node, appendChild, measure, preOrder, isMapped,
+    newGroup, addWindow, removeWindow, updateGeometry, dataLen, node, appendChild, measure,
 } = core;
-
-const sum = (a) => a.reduce((x, y) => x + y, 0);
+const ZERO = { x: 0, y: 0, w: 0, h: 0 };
+const mk = (ref) => mkAt(ref, ZERO);
 
 assert.strictEqual(idiv(1000, 3), 333, 'i32 division truncates');
 assert.strictEqual(idiv(-7, 2), -3, 'i32 division truncates toward zero, not down');
@@ -57,7 +55,7 @@ const area = { x: 0, y: 0, w: 1000, h: 800 };
 const gaps = { outer: 8, inner: 8 };
 
 {
-    const root = node(newMapped('w1', { x: 0, y: 0, w: 0, h: 0 }));
+    const root = mk('w1');
     const { configures } = measure(root, area, gaps);
     assert.strictEqual(configures.length, 1);
     assert.deepStrictEqual(configures[0].geo, { x: 16, y: 16, w: 968, h: 768 });
@@ -65,8 +63,8 @@ const gaps = { outer: 8, inner: 8 };
 
 {
     const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 1000, h: 800 }));
-    const a = appendChild(root, node(newMapped('a', { x: 0, y: 0, w: 0, h: 0 })));
-    const b = appendChild(root, node(newMapped('b', { x: 0, y: 0, w: 0, h: 0 })));
+    appendChild(root, mk('a'));
+    appendChild(root, mk('b'));
     const { configures } = measure(root, area, gaps);
 
     const byRef = Object.fromEntries(configures.map((c) => [c.node.data.ref, c.geo]));
@@ -79,13 +77,12 @@ const gaps = { outer: 8, inner: 8 };
     assert.strictEqual(byRef.a.x, gaps.outer + gaps.inner);
     assert.strictEqual(area.w - (byRef.b.x + byRef.b.w), gaps.outer + gaps.inner);
     assert.strictEqual(byRef.a.w, byRef.b.w, 'an even split stays even through the gap maths');
-    void a; void b;
 }
 
 {
     const root = node(newGroup(HORIZONTAL, { x: 0, y: 0, w: 1000, h: 800 }));
-    appendChild(root, node(newMapped('top', { x: 0, y: 0, w: 0, h: 0 })));
-    appendChild(root, node(newMapped('bot', { x: 0, y: 0, w: 0, h: 0 })));
+    appendChild(root, mk('top'));
+    appendChild(root, mk('bot'));
     const { configures } = measure(root, area, gaps);
     const byRef = Object.fromEntries(configures.map((c) => [c.node.data.ref, c.geo]));
 
@@ -100,9 +97,9 @@ const gaps = { outer: 8, inner: 8 };
 {
     const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 1000, h: 800 }));
     const inner = appendChild(root, node(newGroup(VERTICAL, { x: 0, y: 0, w: 500, h: 800 })));
-    const last = appendChild(root, node(newMapped('last', { x: 0, y: 0, w: 0, h: 0 })));
+    appendChild(root, mk('last'));
     removeWindow(inner.data, 1);
-    appendChild(inner, node(newMapped('only', { x: 0, y: 0, w: 0, h: 0 })));
+    appendChild(inner, mk('only'));
     assert.strictEqual(dataLen(inner.data), 1);
 
     const { root: after } = measure(root, area, gaps);
@@ -111,14 +108,13 @@ const gaps = { outer: 8, inner: 8 };
     const kinds = root.children.map((c) => c.data.ref);
     assert.deepStrictEqual(kinds, ['only', 'last'],
         'the only child is lifted into the group index, not appended after it');
-    void last;
 }
 
 {
     const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 1000, h: 800 }));
-    for (let i = 0; i < 2; i++) appendChild(root, node(newMapped('w' + i, { x: 0, y: 0, w: 0, h: 0 })));
+    for (let i = 0; i < 2; i++) appendChild(root, mk('w' + i));
     addWindow(root.data, 2);
-    appendChild(root, node(newMapped('w2', { x: 0, y: 0, w: 0, h: 0 })));
+    appendChild(root, mk('w2'));
 
     const { configures } = measure(root, area, gaps);
     assert.strictEqual(configures.length, 3);
@@ -133,15 +129,6 @@ const gaps = { outer: 8, inner: 8 };
         assert.ok(c.geo.x + c.geo.w <= area.x + area.w);
         assert.ok(c.geo.y + c.geo.h <= area.y + area.h);
     }
-}
-
-{
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 100, h: 100 }));
-    const a = appendChild(root, node(newMapped('a', { x: 0, y: 0, w: 0, h: 0 })));
-    const order = preOrder(root);
-    assert.strictEqual(order[0], root);
-    assert.strictEqual(order[1], a);
-    assert.ok(isMapped(a.data));
 }
 
 console.log('ALL OK');

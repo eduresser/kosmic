@@ -1,101 +1,19 @@
 // Unlike upstream Workspaces::ensure_last_empty (src/shell/mod.rs :694), only the active empty workspace
 // survives; collection waits for the slide to finish, since removing mid-slide broke the animation.
 import assert from 'node:assert';
-let FAKE_T = 0; Date.now = () => FAKE_T;
-globalThis.Qt = { rect: (x, y, w, h) => ({ x, y, width: w, height: h }) };
-const sig = () => { const h = []; return { connect: (f) => h.push(f), emit: (...a) => h.forEach((f) => f(...a)) }; };
+import { createWorld } from './harness/fake-kwin.mjs';
 
-const TILER = process.argv[2];
-let nid = 0;
-
-// Node caches modules by URL, so the query string gives each world fresh module-level state.
-async function world(settings) {
-  const out = { name: 'o1' };
-  let dn = 0;
-  const mkDesk = () => ({ id: 'd' + (++dn) });
-  const desks = [mkDesk()];
-  const wins = [];
-  const removed = [];
-  const logged = [];
-  const sweep = { asked: 0 };
-
-  function mkWin(cls, desk) {
-    const w = {
-      internalId: 'w' + (++nid), resourceClass: cls, caption: cls, normalWindow: true, transient: false,
-      dialog: false, specialWindow: false, skipPager: false, onAllDesktops: false, icon: null, noBorder: false,
-      desktops: [desk], output: out, moveable: true, resizeable: true, minimized: false,
-      fullScreen: false, move: false, resize: false, maximizeMode: 0, tile: null,
-      minSize: { width: 0, height: 0 },
-      _g: { x: 100, y: 100, width: 500, height: 400 },
-      minimizedChanged: sig(), fullScreenChanged: sig(), desktopsChanged: sig(), outputChanged: sig(),
-      frameGeometryChanged: sig(), interactiveMoveResizeStarted: sig(), interactiveMoveResizeFinished: sig(),
-      interactiveMoveResizeStepped: sig(), moveResizedChanged: sig(), maximizedChanged: sig(), captionChanged: sig(),
-      setMaximize(v, h) { w.maximizeMode = (v && h) ? 3 : 0; w.maximizedChanged.emit(); },
-    };
-    Object.defineProperty(w, 'frameGeometry', {
-      get() { return w._g; },
-      set(r) { w._g = { x: r.x, y: r.y, width: r.width, height: r.height }; w.frameGeometryChanged.emit(); },
-    });
-    return w;
-  }
-
-  const ws = {
-    windowAdded: sig(), windowRemoved: sig(), windowActivated: sig(), currentDesktopChanged: sig(),
-    desktops: desks, currentDesktop: desks[0], activeWindow: null, cursorPos: { x: 0, y: 0 },
-    activeScreen: out,
-    windowList: () => wins.slice(),
-    clientArea: () => ({ x: 0, y: 32, width: 1600, height: 968 }),
-    createDesktop(pos) { desks.splice(pos, 0, mkDesk()); },
-    // Recorded because counting desktops cannot tell "removed the right one" from "removed one, made another".
-    removeDesktop(d) { const i = desks.indexOf(d); if (i >= 0) { desks.splice(i, 1); removed.push(d.id); } },
-  };
-  const kw = { MaximizeArea: 1, readConfig: (k, d) => (k in settings ? settings[k] : d) };
-  const ui = {
-    activeMode: '', enforceTimer: { restart() {} }, osd: () => {},
-    publishTiling: () => {},
-    showSelection: () => true, hideSelection: () => {},
-    newBar: () => ({ apply() {}, destroy() {}, visible: false }),
-  };
-  // main.qml's, which waits for KWin's slide to finish; slideEnds() below is the slide finishing.
-  ui.sweepWhenIdle = () => { sweep.asked++; };
-
-  const P = await import(TILER + '?world=' + (++worldSeq));
-  P.main({ workspace: ws, kwin: kw }, { root: ui, dbg: (m) => logged.push(String(m)) });
-
-  return {
-    P, ws, desks, removed, logged,
-    at: (i) => desks[i],
-    open(cls) {
-      const w = mkWin(cls, ws.currentDesktop);
-      wins.push(w);
-      ws.windowAdded.emit(w);
-      ws.activeWindow = w;
-      ws.windowActivated.emit(w);
-      return w;
-    },
-    close(w) { wins.splice(wins.indexOf(w), 1); ws.windowRemoved.emit(w); },
-    // goWorkspace sets the property directly; KWin emits the signal after watching it.
-    announce() { ws.currentDesktopChanged.emit(); },
-    go(name) { P.action(name); ws.currentDesktopChanged.emit(); this.slideEnds(); },
-    // A switch KWin made on its own (touchpad swipe, pager), with no action of the script's before it.
-    swipeTo(d) { ws.currentDesktop = d; ws.currentDesktopChanged.emit(); },
-    // What main.qml does once KWin no longer lists the slide as active.
-    slideEnds() { assert.ok(sweep.asked > 0, 'a switch asked to be told when the slide ends'); sweep.asked = 0; P.sweepWorkspaces(); },
-    sweep,
+async function world() {
+  const w = await createWorld(process.argv, { dynamic: true, settings: {}, selection: true, bars: true, sweep: 'manual' });
+  return Object.assign(w, {
+    go(name) { w.P.action(name); w.announce(); w.slideEnds(); },
     // One `space` line per live space, which is the only way to see the map from outside.
-    spaceKeys() {
-      logged.length = 0;
-      P.action('dump');
-      return logged.join('\n').split('\n')
-        .filter((l) => l.startsWith('space '))
-        .map((l) => l.slice('space '.length).split(' ')[0]);
-    },
-  };
+    spaceKeys: () => w.dump().filter((l) => l.startsWith('space ')).map((l) => l.slice('space '.length).split(' ')[0]),
+  });
 }
-let worldSeq = 0;
 
-const w = await world({});
-const first = w.open('konsole');
+const w = await world();
+const first = w.open('term');
 assert.strictEqual(w.desks.length, 1, 'one desktop to start with, and no empty one waiting');
 
 w.go('workspace-next');
@@ -123,10 +41,10 @@ assert.strictEqual(w.desks.length, 1, 'which goes once it is left');
 assert.strictEqual(w.at(0), first.desktops[0], 'the occupied one is first again');
 
 w.go('workspace-next');
-const middle = w.open('firefox');
+const middle = w.open('browser');
 const middleId = w.ws.currentDesktop.id;
 w.go('workspace-next');
-const far = w.open('dolphin');
+const far = w.open('files');
 w.go('workspace-prev'); w.go('workspace-prev');
 assert.strictEqual(w.desks.length, 3, 'three workspaces');
 w.removed.length = 0;
@@ -140,36 +58,37 @@ w.close(far);
 assert.ok(w.desks.includes(standingOn), 'the workspace being stood on is never removed');
 
 // Upstream's last workspace is the empty one past the end; here it is made when asked for.
-const l = await world({});
-const lOnly = l.open('konsole');
+const l = await world();
+const lOnly = l.open('term');
 l.go('workspace-last');
 assert.strictEqual(l.desks.length, 2, 'going to the last workspace makes the empty one past the end');
 assert.strictEqual(l.ws.currentDesktop, l.at(1), 'and goes to it');
 l.go('workspace-last');
 assert.strictEqual(l.desks.length, 2, 'standing on it, asking again makes nothing');
 l.go('workspace-prev');
-l.open('kate');
+l.open('editor');
 l.ws.activeWindow = lOnly;
 l.P.action('workspace-move-last'); l.announce(); l.slideEnds();
 assert.strictEqual(lOnly.desktops[0], l.at(1), 'moving a window there takes it to a new workspace');
+assert.strictEqual(l.ws.currentDesktop, l.at(1), 'the view follows it');
 l.P.action('workspace-move-last'); l.announce(); l.slideEnds();
 assert.strictEqual(l.desks.length, 2, 'and moving it again, alone on the last one, makes nothing');
 
 // An empty space with a non-default tiling flag is kept on purpose, so a removed desktop would leave it
 // unreachable and never collected.
-const v = await world({});
-const vFirst = v.open('konsole');
+const v = await world();
+const vFirst = v.open('term');
 v.go('workspace-next');
 const doomed = v.ws.currentDesktop.id;
 v.P.action('tiling');                    // it carries a decision now, so it is kept while empty
 assert.ok(v.spaceKeys().some((k) => k.endsWith('|' + doomed)),
           'the empty workspace has a space of its own');
 
-v.open('kate');
+v.open('editor');
 v.go('workspace-next');
-const held = v.open('dolphin');          // and one past it, so it is in the middle
+const held = v.open('files');          // and one past it, so it is in the middle
 v.go('workspace-prev'); v.go('workspace-prev');   // stand on the first, so the doomed one is neither
-for (const win of v.ws.windowList()) {
+for (const win of v.wins.slice()) {
   if (win.desktops[0] && win.desktops[0].id === doomed) v.close(win);
 }
 assert.ok(!v.desks.some((d) => d.id === doomed), 'the emptied middle workspace is removed');
@@ -182,27 +101,27 @@ for (const k of v.spaceKeys()) {
 assert.ok(vFirst && held, 'the windows that held the other two are still open');
 
 // The moved window is the only thing holding its workspace, so walking it would mint one per keypress.
-const x = await world({});
-const only = x.open('konsole');
+const x = await world();
+const only = x.open('term');
 x.P.action('workspace-right');
 assert.strictEqual(x.desks.length, 1, 'moving the only window right mints nothing');
 assert.strictEqual(only.desktops[0], x.at(0), 'and leaves it where it was');
 
 // A touchpad swipe is KWin's own and heard only after the switch, so collection waits for the slide to
 // end; removing mid-slide collapses the grid the effect is reading.
-const g = await world({});
-g.open('konsole');
+const g = await world();
+g.open('term');
 g.go('workspace-next');
-const gTwo = g.open('firefox'); const gTwoId = g.ws.currentDesktop.id;
+const gTwo = g.open('browser'); const gTwoId = g.ws.currentDesktop.id;
 g.go('workspace-next');
-g.open('dolphin');
+g.open('files');
 g.swipeTo(g.at(1)); g.slideEnds();
 g.close(gTwo);
 assert.strictEqual(g.desks.length, 3, 'the emptied workspace being stood on stays');
 g.swipeTo(g.at(0));
 assert.strictEqual(g.sweep.asked, 1, 'the swipe asks to be told when its slide ends');
 assert.strictEqual(g.desks.length, 3, 'nothing is removed while the slide runs');
-g.close(g.open('kate'));
+g.close(g.open('editor'));
 assert.strictEqual(g.desks.length, 3, 'not even by a window closing mid-slide');
 g.slideEnds();
 assert.deepStrictEqual(g.removed, [gTwoId], 'once it ends the emptied workspace is gone');
@@ -216,12 +135,12 @@ g.swipeTo(g.at(1)); g.slideEnds();
 assert.ok(!g.desks.includes(swiped), 'and goes once the swipe has left it');
 
 // A key pressed mid-slide walks back into the workspace just left, which must not be removed first.
-const k = await world({});
-k.open('konsole');
+const k = await world();
+k.open('term');
 k.go('workspace-next');
-const kTwo = k.open('firefox');
+const kTwo = k.open('browser');
 k.go('workspace-next');
-k.open('dolphin');
+k.open('files');
 k.swipeTo(k.at(1)); k.slideEnds();
 k.close(kTwo);
 k.P.action('workspace-prev'); k.announce();

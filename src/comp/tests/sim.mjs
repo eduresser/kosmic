@@ -1,92 +1,115 @@
+// The tiled layout follows every window event (open, minimum, maximize, minimize, fullscreen, close,
+// desktop change, work area change, windows already open at load) without overlap or a hole.
 import assert from 'node:assert';
-let FAKE_T = 0; Date.now = () => FAKE_T;
-globalThis.Qt = { rect: (x, y, w, h) => ({ x, y, width: w, height: h }) };
-const sig = () => { const h = []; return { connect: (f) => h.push(f), emit: (...a) => h.forEach((f) => f(...a)) }; };
-const desk = { id: 'd1' };
-const out = { name: 'o1' };
-let nid = 0;
-function mkWin(cls, minW = 0, minH = 0) {
-  const w = {
-    internalId: 'w' + (++nid), resourceClass: cls, normalWindow: true, transient: false, dialog: false, specialWindow: false,
-    desktops: [desk], output: out, moveable: true, resizeable: true, minimized: false, fullScreen: false, move: false, resize: false,
-    maximizeMode: 0, tile: null,
-    _g: { x: 100, y: 100, width: 500, height: 400 },
-    minimizedChanged: sig(), fullScreenChanged: sig(), desktopsChanged: sig(), outputChanged: sig(), frameGeometryChanged: sig(),
-    interactiveMoveResizeStarted: sig(), interactiveMoveResizeFinished: sig(), maximizedChanged: sig(),
-    setMaximize(v, h) { w.maximizeMode = (v && h) ? 3 : 0; w.maximizedChanged.emit(); },
-  };
-  Object.defineProperty(w, 'frameGeometry', {
-    get() { return w._g; },
-    set(r) { w._g = { x: r.x, y: r.y, width: Math.max(r.width, minW), height: Math.max(r.height, minH) }; w.frameGeometryChanged.emit(); },
-  });
-  return w;
+import { createWorld, anyOverlap, assertNoHole, show, same } from './harness/fake-kwin.mjs';
+
+const GAP = 12;
+const AREA = { x: 0, y: 32, width: 1600, height: 968 };
+const FULL = { x: 8, y: 40, width: 1584, height: 952 };
+
+function tidy(w, list, label, area = AREA) {
+  assert.equal(anyOverlap(list), null, label + ': overlap: ' + show(list));
+  assertNoHole(list, area, GAP, [], label + ': hole');
 }
-const wins = [];
-const ws = {
-  windowAdded: sig(), windowRemoved: sig(), windowActivated: sig(), currentDesktopChanged: sig(),
-  currentDesktop: desk, activeWindow: null, cursorPos: { x: 0, y: 0 },
-  windowList: () => wins.slice(),
-  clientArea: () => ({ x: 0, y: 32, width: 1600, height: 968 }),
-};
-const kw = { MaximizeArea: 1 };
-const timers = { restart() {} };
-const ui = { activeMode: "", enforceTimer: timers };
-const P = await import(process.argv[2]);
-P.main({ workspace: ws, kwin: kw }, { root: ui, dbg: () => {} });
+const inside = (list, area, label) => list.forEach((x) => {
+  const g = x._g;
+  assert.ok(g.x >= area.x && g.y >= area.y && g.x + g.width <= area.x + area.width &&
+    g.y + g.height <= area.y + area.height, label + ': outside the work area: ' + show(x));
+});
 
-function open(cls, minW, minH) {
-  const w = mkWin(cls, minW, minH); wins.push(w);
-  ws.windowAdded.emit(w);
-  ws.activeWindow = w; ws.windowActivated.emit(w);
-  return w;
+async function lifecycle(api) {
+  const w = await createWorld(process.argv, { api });
+  const settle = (n) => w.settle({ n });
+  const a = w.open('a'), b = w.open('b'), c = w.open('c');
+  assert.ok(same(a._g, { x: 8, y: 40, width: 788, height: 952 }), 'a takes the left half: ' + show(a));
+  assert.ok(same(b._g, { x: 804, y: 40, width: 788, height: 472 }), 'b the top right: ' + show(b));
+  assert.ok(same(c._g, { x: 804, y: 520, width: 788, height: 472 }), 'c below b: ' + show(c));
+
+  const d = w.open({ cls: 'd', min: { w: 1000 } });
+  settle();
+  tidy(w, [a, b, c, d], 'a window that cannot go below 1000px wide');
+  inside([a, b, c, d], AREA, 'min width');
+  assert.ok(d._g.width >= 1000, 'd keeps its minimum: ' + show(d));
+
+  b.setMaximize(true, true);
+  settle();
+  tidy(w, [a, c, d], 'b maximized leaves the tree');
+  const e = w.open('e');
+  settle();
+  assert.equal(b.maximizeMode, 0, 'focusing a new window restores the maximized one');
+  tidy(w, [a, b, c, d, e], 'b restored');
+  inside([a, b, c, d, e], AREA, 'b restored');
+
+  c.minimized = true; c.minimizedChanged.emit();
+  settle();
+  tidy(w, [a, b, d, e], 'c minimized');
+  c.minimized = false; c.minimizedChanged.emit();
+  settle();
+  tidy(w, [a, b, c, d, e], 'c restored');
+
+  w.close(a); w.close(e);
+  settle();
+  tidy(w, [b, c, d], 'a and e closed');
+
+  const grown = { x: 0, y: 60, width: 1600, height: 940 };
+  w.ws.clientArea = () => ({ ...grown });
+  settle();
+  inside([b, c, d], grown, 'the panel grew');
+  tidy(w, [b, c, d], 'the panel grew', grown);
 }
-function overlap(a, b) { const A = a._g, B = b._g; return Math.min(A.x + A.width, B.x + B.width) - Math.max(A.x, B.x) > 1 && Math.min(A.y + A.height, B.y + B.height) - Math.max(A.y, B.y) > 1; }
-function anyOverlap(list) { for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (overlap(list[i], list[j])) return [i, j]; return null; }
-const show = (list) => list.map((w) => `${w.resourceClass}[${Math.round(w._g.x)},${Math.round(w._g.y)} ${Math.round(w._g.width)}x${Math.round(w._g.height)}]`).join('  ');
-const inScreen = (list) => list.forEach((w) => { assert.ok(w._g.x >= 0 && w._g.x + w._g.width <= 1600 && w._g.width >= 150, "window usable and on screen: " + show([w])); });
-const settle = (n = 6) => { for (let i = 0; i < n; i++) { FAKE_T += 800; P.reconcile(); } };
 
-const a = open('a'), b = open('b'), c = open('c');
-console.log('1 dwindle:', show([a, b, c]));
-assert.equal(a._g.x, 8); assert.equal(a._g.y, 40);
-assert.ok(b._g.x > a._g.x + a._g.width && c._g.y > b._g.y, 'b right of a, c below b');
-assert.equal(anyOverlap([a, b, c]), null);
+async function stateChanges(api) {
+  const w = await createWorld(process.argv, { api, desktops: 2 });
+  const settle = (n) => w.settle({ n });
+  const a = w.open('a');
+  const m = w.open({ cls: 'm', maximizeMode: 3 });
+  settle();
+  assert.equal(m.maximizeMode, 0, 'a window that opens maximized is tiled');
+  tidy(w, [a, m], 'opened maximized');
 
-// 2. window that cannot shrink below 1000px wide
-const d = open('d', 1000, 0);
-settle();
-console.log('2 minsize:', show([a, b, c, d]));
-assert.equal(anyOverlap([a, b, c, d]), null, 'no overlap with min-size window');
-inScreen([a, b, c, d]);
+  m.fullScreen = true; m.fullScreenChanged.emit();
+  settle();
+  assert.ok(same(a._g, FULL), 'a fills the area while m is fullscreen: ' + show(a));
+  m.fullScreen = false; m.fullScreenChanged.emit();
+  settle();
+  tidy(w, [a, m], 'back from fullscreen');
 
-// 3. maximize -> leaves the tree; opening another window restores it
-b.maximizeMode = 3; b.maximizedChanged.emit();
-settle();
-console.log('3 after maximize b:', show([a, c, d]), '| b stays', show([b]));
-assert.equal(anyOverlap([a, c, d]), null);
-const e = open('e');
-settle();
-console.log('3 after new window:', show([a, b, c, d, e]), 'b.maximizeMode=', b.maximizeMode);
-assert.equal(b.maximizeMode, 0, 'maximized window restored on new focus');
-assert.equal(anyOverlap([a, b, c, d, e]), null, 'no overlap after restore');
-inScreen([a, b, c, d, e]);
+  const x = w.open({ cls: 'x', min: { w: 1000 } }), y = w.open({ cls: 'y', min: { w: 1000 } });
+  settle(20);
+  tidy(w, [a, m, x, y], 'two windows that each need 1000px');
+  inside([a, m, x, y], AREA, 'two 1000px windows');
 
-c.minimized = true; c.minimizedChanged.emit();
-settle();
-assert.equal(anyOverlap([a, b, d, e]), null);
-c.minimized = false; c.minimizedChanged.emit();
-settle();
-console.log('4 restore:', show([a, b, c, d, e]));
-assert.equal(anyOverlap([a, b, c, d, e]), null);
+  const z = w.open('z');
+  settle();
+  z.minimized = true; z.minimizedChanged.emit();
+  settle();
+  w.close(x); w.close(y);
+  z.minimized = false; z.minimizedChanged.emit();
+  settle();
+  tidy(w, [a, m, z], 'restored after its neighbours closed');
 
-for (const w of [a, e]) { wins.splice(wins.indexOf(w), 1); ws.windowRemoved.emit(w); }
-settle();
-console.log('5 closed:', show([b, c, d]));
-assert.equal(anyOverlap([b, c, d]), null);
+  z.desktops = [w.at(1)]; z.desktopsChanged.emit();
+  settle();
+  tidy(w, [a, m], 'z sent to another desktop');
+  z.desktops = [w.at(0)]; z.desktopsChanged.emit();
+  settle();
+  tidy(w, [a, m, z], 'z back');
+}
 
-ws.clientArea = () => ({ x: 0, y: 60, width: 1600, height: 940 });
-settle();
-console.log('6 panel grew:', show([b, c, d]));
-assert.ok(b._g.y >= 68 || c._g.y >= 68 || d._g.y >= 68);
-assert.equal(anyOverlap([b, c, d]), null);
-console.log('ALL OK');
+async function adoption(api) {
+  const spec = (cls, extra) => ({ cls, minSize: { w: 200, h: 150 }, ...extra });
+  const w = await createWorld(process.argv, { api, existing: [spec('A'), spec('B', { active: true }), spec('C')] });
+  w.settle();
+  const [A, B, C] = w.wins;
+  assert.ok(same(A._g, { x: 8, y: 40, width: 788, height: 952 }), 'A takes the left half: ' + show(A));
+  assert.ok(same(B._g, { x: 804, y: 40, width: 788, height: 472 }), 'B the top right: ' + show(B));
+  assert.ok(same(C._g, { x: 804, y: 520, width: 788, height: 472 }), 'C below B: ' + show(C));
+  tidy(w, [A, B, C], 'adopted at load');
+}
+
+for (const api of ['windows', 'windowList']) {
+  await lifecycle(api);
+  await stateChanges(api);
+  await adoption(api);
+}
+console.log('OK sim');

@@ -1,66 +1,18 @@
 // A KWin script cannot expose state (callDBus only goes out), so the tiler pushes it to the /state session
 // service for the applet; an empty workspace's space is synthesised from the active output.
 import assert from 'node:assert';
-let FAKE_T = 0; Date.now = () => FAKE_T;
-globalThis.Qt = { rect: (x, y, w, h) => ({ x, y, width: w, height: h }) };
-const sig = () => { const h = []; return { connect: (f) => h.push(f), emit: (...a) => h.forEach((f) => f(...a)) }; };
-
-const d1 = { id: 'd1' };
-const d2 = { id: 'd2' };
-const out = { name: 'o1' };
-let nid = 0;
-function mkWin(cls, desk) {
-  const w = {
-    internalId: 'w' + (++nid), resourceClass: cls, caption: cls, normalWindow: true, transient: false,
-    dialog: false, specialWindow: false, icon: null, noBorder: false, closed: false,
-    desktops: [desk], output: out, moveable: true, resizeable: true, minimized: false,
-    fullScreen: false, move: false, resize: false, maximizeMode: 0, tile: null,
-    minSize: { width: 0, height: 0 },
-    _g: { x: 100, y: 100, width: 500, height: 400 },
-    minimizedChanged: sig(), fullScreenChanged: sig(), desktopsChanged: sig(), outputChanged: sig(),
-    frameGeometryChanged: sig(), interactiveMoveResizeStarted: sig(), interactiveMoveResizeFinished: sig(),
-    interactiveMoveResizeStepped: sig(), moveResizedChanged: sig(), maximizedChanged: sig(), captionChanged: sig(),
-    setMaximize(v, h) { w.maximizeMode = (v && h) ? 3 : 0; w.maximizedChanged.emit(); },
-    closeWindow() { w.closed = true; },
-  };
-  Object.defineProperty(w, 'frameGeometry', {
-    get() { return w._g; },
-    set(r) { w._g = { x: r.x, y: r.y, width: r.width, height: r.height }; w.frameGeometryChanged.emit(); },
-  });
-  return w;
-}
-
-const wins = [];
-const ws = {
-  windowAdded: sig(), windowRemoved: sig(), windowActivated: sig(), currentDesktopChanged: sig(),
-  currentDesktop: d1, desktops: [d1, d2], activeWindow: null, cursorPos: { x: 0, y: 0 },
-  activeScreen: out,
-  windowList: () => wins.slice(),
-  clientArea: () => ({ x: 0, y: 32, width: 1600, height: 968 }),
-};
-const kw = { MaximizeArea: 1, readConfig: (k, d) => d };
+import { createWorld, same, show } from './harness/fake-kwin.mjs';
 
 // Stands in for the DBusCall in contents/ui/main.qml; only which calls happen is checked.
 const published = [];
-const ui = {
-  activeMode: '', enforceTimer: { restart() {} }, osd: () => {},
-  publishTiling: (on) => published.push(on),
-  newBar: () => ({ apply() {}, destroy() {}, visible: false }),
-};
-
-const P = await import(process.argv[2]);
-P.main({ workspace: ws, kwin: kw }, { root: ui, dbg: () => {} });
-
-const open = (cls, desk = ws.currentDesktop) => {
-  const w = mkWin(cls, desk);
-  wins.push(w);
-  ws.windowAdded.emit(w);
-  ws.activeWindow = w;
-  ws.windowActivated.emit(w);
-  return w;
-};
-const goTo = (desk) => { ws.currentDesktop = desk; ws.currentDesktopChanged.emit(); };
-const tiled = (w) => w._g.width !== 500 || w._g.height !== 400;   // it was laid out, so it is tiled
+const W = await createWorld(process.argv, {
+  desktops: 2, settings: {}, bars: true, ui: { publishTiling: (on) => published.push(on) },
+});
+const { P } = W;
+const [d1, d2] = W.desks;
+const goTo = (d) => W.swipeTo(d);
+const ALONE = { x: 8, y: 40, width: 1584, height: 952 };
+const tiled = (w) => same(w._g, ALONE);
 const drain = () => published.splice(0, published.length);
 
 // May be lost at login if the service is not up yet, but it must be attempted.
@@ -81,8 +33,8 @@ P.action('publish-state');
 assert.deepStrictEqual(published, [false], 'the decision survives the collection of empty spaces');
 drain();
 
-const a = open('konsole');
-assert.ok(!tiled(a), 'a window opening on a workspace switched to floating should float');
+const a = W.open('app');
+assert.ok(!tiled(a), 'a window opening on a workspace switched to floating should float: ' + show(a));
 
 // Publishing per event would put a D-Bus call on every workspace switch. d2 is empty, so it reports the
 // default (true) against d1's false.
@@ -121,11 +73,10 @@ goTo(d1);
 assert.deepStrictEqual(published, [], 'd1 is floating and so is the default: no change to report');
 P.action('tiling');
 assert.deepStrictEqual(published, [true], 'toggling a space with a window in it publishes');
-assert.ok(tiled(a), 'and the window is tiled now');
+assert.ok(tiled(a), 'and the window takes the whole work area now: ' + show(a));
 
 drain();
 P.action('new-workspace-floating');
 P.action('publish-state');
 assert.deepStrictEqual(published, [true], 'a space that exists outranks the default');
-
 console.log('sim31 ok');

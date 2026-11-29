@@ -16,7 +16,7 @@ const OTHER = { name: 'HDMI-1' };
 let nid = 0;
 function mkWin(over) {
   const w = {
-    id: ++nid, caption: '', windowClass: 'konsole konsole', deleted: false, visible: true,
+    id: ++nid, caption: '', windowClass: 'app app', deleted: false, visible: true,
     minimized: false, normalWindow: true, popupWindow: false, dock: false, desktopWindow: false,
     onScreenDisplay: false, notification: false, criticalNotification: false, dndIcon: false,
     lockScreen: false, onCurrentDesktop: true, fullScreen: false, screen: SCREEN,
@@ -189,7 +189,6 @@ console.log('5 marker closed: ok');
 // The tiler sends the slot/window union; the test is half the window's own area, since containment
 // would dim the spiller and bare intersection would light its neighbour.
 {
-  const slot = { x: 8, y: 40, width: 500, height: 400 };
   const spilled = { x: 8, y: 40, width: 720, height: 400 };
   const neighbour = { x: 516, y: 40, width: 500, height: 400 };
   const m = marker({ x: 8, y: 40, width: 720, height: 400 });
@@ -200,7 +199,6 @@ console.log('5 marker closed: ok');
 
   assert.ok(!dimmed(a), 'the window that spilled is still the selected one');
   assert.ok(dimmed(b), 'the neighbour it landed on is not selected by being underneath it');
-  void slot;
 }
 console.log('6 overflow: ok');
 

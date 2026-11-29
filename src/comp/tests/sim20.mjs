@@ -1,31 +1,17 @@
 // Mirrors cosmic-comp possible_resizes :2443, resize_request :2477 and resize :2514.
 import assert from 'node:assert';
-import path from 'node:path';
+import { treeKit } from './harness/core-tree.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
+const kit = await treeKit(process.argv);
+const { core, sum, mk } = kit;
 const {
     HORIZONTAL, VERTICAL,
     EDGE_TOP, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT,
     INWARDS, OUTWARDS, MIN_PANE, MIN_PAIR,
-    newGroup, newMapped, addWindow,
-    node, appendChild, measure,
+    newGroup, node, appendChild, measure,
     resize, resizeRequest, possibleResizes,
 } = core;
-
-const sum = (a) => a.reduce((x, y) => x + y, 0);
-const mk = (ref) => node(newMapped(ref, { x: 0, y: 0, w: 0, h: 0 }));
-
-function row(n, width) {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: width, h: 1000 }));
-    appendChild(root, mk('w0'));
-    appendChild(root, mk('w1'));
-    for (let i = 2; i < n; i++) {
-        addWindow(root.data, i);
-        appendChild(root, mk('w' + i));
-    }
-    return root;
-}
+const row = (n, width) => kit.row(n, { geo: { x: 0, y: 0, w: width, h: 1000 } });
 
 {
     const root = row(3, 3000);
@@ -128,8 +114,8 @@ function row(n, width) {
     assert.strictEqual(r.changed, false, 'nothing left to give');
 }
 
-// Regression: clampSizes can leave a pane under MIN_PANE ([380, 356] seen live), and
-// max(old - amount, MIN_PANE) then moved the pair the wrong way before going dead.
+// clampSizes can leave a pane under MIN_PANE, and max(old - amount, MIN_PANE) then moved the pair the
+// wrong way before going dead.
 {
     const root = row(2, 1000);
     root.data.sizes = [356, 644];

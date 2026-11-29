@@ -1,69 +1,53 @@
-// Geometry is written once per action, and a client that will not take its slot is not asked again.
+// Geometry is written once per action, a window already in place is not rewritten (not even at
+// fractional scale), and a client that will not take its slot is not asked again.
 import assert from 'node:assert';
-let FAKE_T = 0; Date.now = () => FAKE_T;
-globalThis.Qt = { rect: (x, y, w, h) => ({ x, y, width: w, height: h }) };
-const sig = () => { const h = []; return { connect: (f) => h.push(f), emit: (...a) => h.forEach((f) => f(...a)) }; };
-const out = { name: 'o1' };
-const desks = [{ id: 'd1' }];
-let nid = 0;
-let writes = [];
-function mkWin(cls, maxW) {
-  const w = {
-    internalId: 'w' + (++nid), resourceClass: cls, normalWindow: true, transient: false, dialog: false, specialWindow: false,
-    desktops: [desks[0]], output: out, moveable: true, resizeable: true, minimized: false, fullScreen: false,
-    move: false, resize: false, skipPager: false, maximizeMode: 0, tile: null,
-    _g: { x: 100, y: 100, width: 500, height: 400 },
-    minimizedChanged: sig(), fullScreenChanged: sig(), desktopsChanged: sig(), outputChanged: sig(), frameGeometryChanged: sig(),
-    interactiveMoveResizeStarted: sig(), interactiveMoveResizeFinished: sig(), maximizedChanged: sig(),
-    setMaximize(v, h) { w.maximizeMode = (v && h) ? 3 : 0; w.maximizedChanged.emit(); },
-  };
-  Object.defineProperty(w, 'frameGeometry', {
-    get() { return w._g; },
-    set(r) {
-      writes.push(cls);
-      // a client that refuses to grow past maxW, like a terminal rounding to whole character cells
-      w._g = { x: r.x, y: r.y, width: maxW ? Math.min(r.width, maxW) : r.width, height: r.height };
-      w.frameGeometryChanged.emit();
-    },
-  });
-  return w;
-}
-const wins = [];
-const ws = {
-  windowAdded: sig(), windowRemoved: sig(), windowActivated: sig(), currentDesktopChanged: sig(),
-  desktops: desks, currentDesktop: desks[0], activeWindow: null, cursorPos: { x: 0, y: 0 },
-  windowList: () => wins.slice(),
-  clientArea: () => ({ x: 0, y: 32, width: 1600, height: 968 }),
-  createDesktop() {}, removeDesktop() {},
-};
-const P = await import(process.argv[2]);
-P.main({ workspace: ws, kwin: { MaximizeArea: 1 } }, { root: { activeMode: "", enforceTimer: { restart() {} } }, dbg: () => {} });
-const open = (c, m) => { const w = mkWin(c, m); wins.push(w); ws.windowAdded.emit(w); ws.activeWindow = w; ws.windowActivated.emit(w); return w; };
-const focus = (w) => { ws.activeWindow = w; ws.windowActivated.emit(w); };
-function count(fn) { writes = []; fn(); const per = {}; for (const c of writes) per[c] = (per[c] || 0) + 1; return per; }
+import { createWorld, show } from './harness/fake-kwin.mjs';
 
-// 1. one write per action: every extra write restarts the geometry animation, which shows as flicker
+// Every extra write restarts KWin's geometry animation, which shows as flicker.
 {
-  const a = open('a'), b = open('b'), c = open('c');
-  open('d');
-  for (const [w, dir] of [[c, 'window-up'], [a, 'window-right'], [b, 'window-left'], [a, 'window-down']]) {
-    focus(w);
-    const per = count(() => P.action(dir));
+  const w = await createWorld(process.argv);
+  const a = w.open('a'), b = w.open('b'), c = w.open('c');
+  w.open('d');
+  for (const [x, dir] of [[c, 'window-up'], [a, 'window-right'], [b, 'window-left'], [a, 'window-down']]) {
+    w.focus(x);
+    const per = w.tally(() => w.P.action(dir));
     const worst = Math.max(0, ...Object.values(per));
-    console.log(`1 ${dir}: ${JSON.stringify(per)}`);
+    console.log(`${dir}: ${JSON.stringify(per)}`);
     assert.ok(worst <= 1, `${dir} wrote a window's geometry ${worst} times: ${JSON.stringify(per)}`);
   }
-  for (const w of wins.slice()) { wins.splice(wins.indexOf(w), 1); ws.windowRemoved.emit(w); }
 }
 
 {
-  open('normal');
-  open('stubborn', 600);        // its slot is 788 wide
-  const settle = count(() => { for (let i = 0; i < 3; i++) { FAKE_T += 1600; P.reconcile(); } });
-  console.log('2 after settling:', JSON.stringify(settle));
-  const idle = count(() => { for (let i = 0; i < 5; i++) { FAKE_T += 1600; P.reconcile(); } });
-  console.log('2 five idle passes:', JSON.stringify(idle));
-  assert.deepEqual(idle, {}, 'an idle workspace must not move any window');
+  const w = await createWorld(process.argv);
+  const capped = w.open({ cls: 'capped', max: { w: 600 } });
+  w.open('b');
+  const c = w.open('c');
+  w.open('d');
+  w.settle({ n: 3, step: 1600 });
+  assert.ok(capped._g.width === 600, 'capped stays short of its slot: ' + show(capped));
+  assert.deepEqual(w.count(() => w.settle({ n: 5, step: 1600 })), [], 'an idle workspace moves no window');
+  w.focus(c);
+  const per = w.tally(() => w.P.action('window-up'));
+  assert.ok(per.b && per.c, 'the move relaid b and c: ' + JSON.stringify(per));
+  assert.equal(per.capped, undefined, 'a relayout does not ask capped again for the slot it refused: ' + JSON.stringify(per));
+}
+
+// At scale 1.6 a 788px slot lands as 788.125, so an exact comparison would rewrite every window.
+{
+  const w = await createWorld(process.argv);
+  const open = (cls) => w.open({ cls, scale: 1.6 });
+  const a = open('a'), b = open('b'), c = open('c');
+  w.settle();
+  console.log('fractional:', show([a, b, c]));
+  assert.ok([a, b, c].some((x) => x._g.width % 1 !== 0 || x._g.height % 1 !== 0), 'geometry is fractional');
+  assert.deepEqual(w.count(() => w.settle({ n: 8 })), [], 'an idle fractional layout is not rewritten');
+  const before = { ...a._g };
+  w.focus(c);
+  const per = w.tally(() => w.P.action('window-up'));
+  console.log('fractional window-up:', JSON.stringify(per), show([a, b, c]));
+  assert.ok(c._g.y < b._g.y, 'c moved above b: ' + show([b, c]));
+  assert.deepEqual(a._g, before, 'a stays in place');
+  assert.equal(per.a, undefined, 'a, already in place, is not rewritten: ' + JSON.stringify(per));
 }
 
 console.log('OK sim7');

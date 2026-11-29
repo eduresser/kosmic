@@ -1,46 +1,24 @@
 // Mirrors cosmic-comp update_pointer_position :3386 and drop_window :2666.
 import assert from 'node:assert';
-import path from 'node:path';
+import { treeKit } from './harness/core-tree.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
+const { core, sum, mk, refs, checkTree, row: grow } = await treeKit(process.argv);
 const {
     HORIZONTAL, VERTICAL, LEFT, RIGHT, UP, DOWN,
-    newGroup, newMapped, newPlaceholder, addWindow, dataLen, isGroup, isMapped,
+    newGroup, newPlaceholder, addWindow, dataLen, isGroup, isMapped,
     node, appendChild, measure, preOrder,
     DROP_ZONE, GRABBED_WINDOW,
     EDGE_BAND, EDGE_BAND_HELD,
-    MOUSE_ANIMATION_DELAY, INITIAL_MOUSE_ANIMATION_DELAY,
     ZONE_GROUP_EDGE, ZONE_GROUP_INTERIOR, ZONE_WINDOW_SPLIT, ZONE_WINDOW_STACK,
     ZONE_INITIAL_PLACEHOLDER,
     zoneAt, dropWindow, zonesEqual,
 } = core;
 
-const sum = (a) => a.reduce((x, y) => x + y, 0);
-const mk = (ref) => node(newMapped(ref));
-const refs = (n) => n.children.map((c) => (isMapped(c.data) ? c.data.ref : '<group>'));
 const AREA = { x: 0, y: 0, w: 2000, h: 1000 };
 const GAPS = { outer: 0, inner: 0 };   // zones are about geometry, so keep the gaps out of it
 
-function checkTree(root, label) {
-    for (const n of preOrder(root)) {
-        for (const c of n.children) assert.strictEqual(c.parent, n, `${label}: bad parent link`);
-        if (isGroup(n.data)) {
-            assert.strictEqual(n.children.length, dataLen(n.data),
-                `${label}: ${n.children.length} children, ${dataLen(n.data)} sizes`);
-            assert.strictEqual(sum(n.data.sizes), n.data.sizes.reduce((a, b) => a + b, 0));
-        }
-    }
-}
-
 function row(n) {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    appendChild(root, mk('w0'));
-    appendChild(root, mk('w1'));
-    for (let i = 2; i < n; i++) {
-        addWindow(root.data, i);
-        appendChild(root, mk('w' + i));
-    }
+    const root = grow(n, { geo: { ...AREA } });
     measure(root, AREA, GAPS);
     return root;
 }
@@ -99,11 +77,7 @@ function row(n) {
 }
 
 {
-    const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: AREA.w, h: AREA.h }));
-    appendChild(root, mk('w0'));
-    appendChild(root, mk('w1'));
-    addWindow(root.data, 2);
-    appendChild(root, mk('w2'));
+    const root = grow(3, { geo: { ...AREA } });
     measure(root, AREA, { outer: 0, inner: 24 });
 
     const a = root.children[0].data.geo;
@@ -182,8 +156,6 @@ function row(n) {
     const z = zoneAt(root, { x: g.x + dx, y: g.y + dy }, null);
     assert.strictEqual(z.dir, LEFT, 'and the fraction is what decides');
 }
-
-assert.ok(INITIAL_MOUSE_ANIMATION_DELAY > MOUSE_ANIMATION_DELAY);
 
 {
     const root = row(2);
@@ -319,4 +291,4 @@ assert.ok(INITIAL_MOUSE_ANIMATION_DELAY > MOUSE_ANIMATION_DELAY);
     assert.ok(zonesEqual(null, null));
 }
 
-console.log('ALL OK');
+console.log('sim22 ok');

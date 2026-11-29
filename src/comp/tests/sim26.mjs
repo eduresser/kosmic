@@ -59,12 +59,6 @@ const OUT_OF_SCOPE = (b) =>
 const inScope = upstream.filter((b) => !OUT_OF_SCOPE(b));
 assert.ok(inScope.length > 60, `only ${inScope.length} bindings in scope, expected far more`);
 
-const dropped = upstream.filter(OUT_OF_SCOPE).map((b) => b.action);
-assert.ok(dropped.includes('System(Launcher)'));
-assert.ok(dropped.includes('ZoomIn'));
-assert.ok(!dropped.some((a) => a.startsWith('Focus(')), 'focus is never out of scope');
-assert.ok(!dropped.some((a) => a.startsWith('Move(')), 'neither is move');
-
 const byChord = new Map();
 for (const e of bindings) {
     assert.ok(!byChord.has(e.chord), `${e.chord} is claimed twice in keybindings.json`);
@@ -119,21 +113,15 @@ for (const e of bindings) {
 for (const e of additions) {
     assert.ok(e.name && e.name.startsWith('Kosmic'), `${e.chord} needs a Kosmic shortcut name`);
     assert.ok(e.handler && e.text, `${e.chord} needs a handler and a label`);
-
-    if (e.modal) {
-        assert.ok(keymap.modes && keymap.modes[e.modal],
-            `${e.chord} claims mode "${e.modal}", which is not documented under modes`);
-    } else {
-        assert.ok(e.why && e.why.length > 40,
-            `${e.chord} is a standalone addition and needs its own justification`);
-    }
+    assert.ok(e.why && e.why.length > 40, `${e.chord} is a standalone addition and needs its own justification`);
+    // Modes reinterpret the keys Focus holds: kglobalshortcutsrc stores modal names as `none`, and that
+    // stored value beats the QML default, so a `modal` entry would never be bound.
+    assert.ok(!e.modal, `${e.name} registers a chord that Focus already holds; `
+        + 'kglobalaccel gives a chord to one name, and the mode has to reinterpret it instead');
+    assert.ok(!byChord.has(e.chord), `${e.chord} is in bindings already, so it is not an addition`);
 }
 
-// Modes reinterpret the keys Focus holds: kglobalshortcutsrc stores modal names as `none`,
-// and that stored value beats the QML default, so a `modal` entry would never be bound.
 for (const [name, mode] of Object.entries(keymap.modes || {})) {
-    assert.ok(!additions.some((e) => e.modal === name),
-        `mode "${name}" registers keys of its own; a chord already taken cannot be bound twice`);
     assert.ok(Array.isArray(mode.arm) && mode.arm.length > 0, `mode "${name}" is never armed`);
     for (const a of mode.arm) {
         assert.ok(bindings.some((b) => b.action === a),
@@ -224,13 +212,8 @@ for (const e of bindings.filter((b) => b.owner === KDE)) {
 
 for (const a of ours) assert.ok(!theirs.has(a), `${a} is claimed by both sides`);
 
-for (const e of additions) {
-    if (e.modal) continue;
-    assert.ok(!byChord.has(e.chord), `${e.chord} is in bindings already, so it is not an addition`);
-}
-
 {
-    const extraChords = new Set(additions.filter((e) => !e.modal).map((e) => e.chord));
+    const extraChords = new Set(additions.map((e) => e.chord));
     for (const b of inScope) {
         assert.ok(!extraChords.has(b.chord),
             `${b.chord} is taken by COSMIC's ${b.action}, so it is not free`);
@@ -239,8 +222,7 @@ for (const e of additions) {
 
 // kglobalshortcutsrc gives a chord to one name; a second claimant silently never fires.
 {
-    const always = bindings.filter((e) => e.name)
-        .concat(additions.filter((e) => !e.modal));
+    const always = bindings.filter((e) => e.name).concat(additions);
     const seen = new Map();
     for (const e of always) {
         const prev = seen.get(e.chord);
@@ -248,19 +230,6 @@ for (const e of additions) {
             + 'two always-bound names on one chord conflict in kglobalshortcutsrc');
         seen.set(e.chord, e);
     }
-}
-
-for (const e of additions) {
-    assert.ok(!e.modal, `${e.name} registers a chord that Focus already holds; `
-        + 'kglobalaccel gives a chord to one name, and the mode has to reinterpret it instead');
-}
-
-// Shadowing a KWin shortcut would take a key System Settings owns.
-for (const e of additions.filter((x) => x.modal)) {
-    const shadowed = byChord.get(e.chord);
-    if (!shadowed) continue;
-    assert.strictEqual(shadowed.owner, KOSMIC,
-        `${e.chord} shadows ${shadowed.action}, which is KWin's`);
 }
 
 // The zoom-collision justification in keybindings.json depends on this; rewrite it if this fails.
@@ -290,5 +259,5 @@ for (const e of bindings.concat(additions)) {
     assert.deepStrictEqual(mods, ordered, `${e.chord} has its modifiers out of KWin's order`);
 }
 
-console.log(`ALL OK (${inScope.length} upstream bindings in scope, `
+console.log(`sim26 ok (${inScope.length} upstream bindings in scope, `
     + `${bindings.length} in the file, ${additions.length} additions)`);

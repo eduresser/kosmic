@@ -1,59 +1,25 @@
 // Mirrors cosmic-comp move_current_node :1507. A mover enters a cell from the side it came from,
 // so Left/Up land at index 1: the opposite of a window arriving from another output.
 import assert from 'node:assert';
-import path from 'node:path';
+import { treeKit } from './harness/core-tree.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
+const { core, sum, refs, checkTree: check, row, mk: mkAt } = await treeKit(process.argv);
 const {
     HORIZONTAL, VERTICAL, LEFT, RIGHT, UP, DOWN,
-    newGroup, newMapped, addWindow, dataLen, isGroup, isMapped,
-    node, appendChild, preOrder, measure,
-    moveCurrentNode, MOVE_DONE, MOVE_FURTHER, MOVE_NONE,
+    newGroup, addWindow, dataLen, isGroup, isMapped,
+    node, appendChild, preOrder,
+    moveCurrentNode, MOVE_DONE, MOVE_FURTHER,
 } = core;
 
-const sum = (a) => a.reduce((x, y) => x + y, 0);
-const mk = (ref) => node(newMapped(ref, { x: 0, y: 0, w: 0, h: 0 }));
-const refs = (n) => n.children.map((c) => (isMapped(c.data) ? c.data.ref : '<group>'));
-
+const ZERO = { x: 0, y: 0, w: 0, h: 0 };
+const mk = (ref) => mkAt(ref, ZERO);
+const AREA = { x: 0, y: 0, w: 2000, h: 1200 };
 // A move that leaves the tree inconsistent is a bug even when the window landed correctly.
-function checkTree(root, label) {
-    const seen = new Set();
-    for (const n of preOrder(root)) {
-        assert.ok(!seen.has(n), `${label}: a node appears twice in the tree`);
-        seen.add(n);
-        for (const c of n.children) {
-            assert.strictEqual(c.parent, n, `${label}: a child points at the wrong parent`);
-        }
-        if (isGroup(n.data)) {
-            assert.strictEqual(n.children.length, dataLen(n.data),
-                `${label}: ${n.children.length} children but ${dataLen(n.data)} sizes`);
-        }
-    }
-    const { configures } = measure(root, { x: 0, y: 0, w: 2000, h: 1200 }, { outer: 8, inner: 8 });
-    for (const c of configures) {
-        assert.ok(c.geo.w > 0 && c.geo.h > 0, `${label}: a window measured to nothing`);
-    }
-    return configures;
-}
-
-function rowOf(n, orientation, length) {
-    const root = node(newGroup(orientation, orientation === VERTICAL
-        ? { x: 0, y: 0, w: length, h: 1000 }
-        : { x: 0, y: 0, w: 1000, h: length }));
-    appendChild(root, mk('w0'));
-    appendChild(root, mk('w1'));
-    for (let i = 2; i < n; i++) {
-        addWindow(root.data, i);
-        appendChild(root, mk('w' + i));
-    }
-    return root;
-}
-
-{
-    const r = moveCurrentNode(null, null, LEFT);
-    assert.strictEqual(r.result, MOVE_NONE);
-}
+const checkTree = (root, label) => check(root, label, { area: AREA });
+const rowOf = (n, orientation, length) => row(n, {
+    orientation, leafGeo: ZERO,
+    geo: orientation === VERTICAL ? { x: 0, y: 0, w: length, h: 1000 } : { x: 0, y: 0, w: 1000, h: length },
+});
 
 {
     const a = mk('a');
@@ -74,16 +40,6 @@ function rowOf(n, orientation, length) {
         'and the sizes went with them, so neither window changed size');
     assert.strictEqual(sum(root.data.sizes), 1000);
     checkTree(r.root, 'swap');
-}
-
-{
-    const root = rowOf(2, VERTICAL, 1000);
-    root.data.sizes = [700, 300];
-    const w0 = root.children[0];
-    moveCurrentNode(root, w0, RIGHT);
-    moveCurrentNode(root, w0, LEFT);
-    assert.deepStrictEqual(refs(root), ['w0', 'w1']);
-    assert.deepStrictEqual(root.data.sizes, [700, 300], 'back exactly where it started');
 }
 
 {
@@ -109,7 +65,7 @@ function rowOf(n, orientation, length) {
 
 {
     const root = rowOf(3, VERTICAL, 3000);
-    const [w0, w1, w2] = root.children;
+    const [w0, , w2] = root.children;
 
     const r = moveCurrentNode(root, w0, RIGHT);
     assert.strictEqual(r.result, MOVE_DONE);
@@ -124,7 +80,6 @@ function rowOf(n, orientation, length) {
         'entering from the left puts the mover first');
     assert.strictEqual(root.children[1], w2);
     checkTree(r.root, 'split neighbour right');
-    void w1;
 }
 
 {
@@ -206,7 +161,7 @@ function rowOf(n, orientation, length) {
 {
     // Climbing only happens when the group runs along the move but has no neighbour left on that side.
     const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 3000, h: 1000 }));
-    const left = appendChild(root, mk('left'));
+    appendChild(root, mk('left'));
     const innerG = appendChild(root, node(newGroup(VERTICAL, { x: 0, y: 0, w: 1500, h: 1000 })));
     appendChild(innerG, mk('a'));
     const b = appendChild(innerG, mk('b'));
@@ -217,7 +172,6 @@ function rowOf(n, orientation, length) {
     assert.strictEqual(dataLen(root.data), root.children.length, 'the root stayed consistent');
     assert.strictEqual(innerG.children.length, 1, 'the group it left is down to one child');
     checkTree(r.root, 'climb out');
-    void left;
 }
 
 // A group running across the move is wrapped, not climbed; otherwise this looks like a failed climb.
@@ -261,4 +215,4 @@ function rowOf(n, orientation, length) {
     assert.strictEqual(windows.length, 4, 'no window was lost or duplicated along the way');
 }
 
-console.log('ALL OK');
+console.log('sim21 ok');

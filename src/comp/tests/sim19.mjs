@@ -1,19 +1,14 @@
 // Mirrors cosmic-comp map_to_tree :548 and unmap_internal :1446.
 import assert from 'node:assert';
-import path from 'node:path';
+import { treeKit } from './harness/core-tree.mjs';
 
-const tiler = process.argv[2];
-const core = await import(path.join(path.dirname(tiler), 'core.mjs'));
+const { core, sum, refs, mk } = await treeKit(process.argv);
 const {
     HORIZONTAL, VERTICAL, LEFT, RIGHT, UP, DOWN,
-    newGroup, newMapped, addWindow, dataLen, isGroup, isMapped,
+    newGroup, addWindow, dataLen, isGroup,
     node, appendChild, indexIn, measure,
     mapToTree, unmapInternal, newGroupAround, orientationFor, indexForDirection,
 } = core;
-
-const sum = (a) => a.reduce((x, y) => x + y, 0);
-const refs = (n) => n.children.map((c) => (isMapped(c.data) ? c.data.ref : '<group>'));
-const mk = (ref, geo) => node(newMapped(ref, geo || { x: 0, y: 0, w: 0, h: 0 }));
 
 assert.strictEqual(orientationFor({ w: 1000, h: 800 }), VERTICAL, 'wide splits with a vertical line');
 assert.strictEqual(orientationFor({ w: 800, h: 1000 }), HORIZONTAL, 'tall splits with a horizontal line');
@@ -91,10 +86,10 @@ assert.strictEqual(indexForDirection(DOWN), 0);
 
 {
     const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 1000, h: 800 }));
-    const a = appendChild(root, mk('a'));
+    appendChild(root, mk('a'));
     const b = appendChild(root, mk('b'));
     addWindow(root.data, 2);
-    const c = appendChild(root, mk('c'));
+    appendChild(root, mk('c'));
     assert.strictEqual(dataLen(root.data), 3);
     assert.strictEqual(sum(root.data.sizes), 1000);
 
@@ -105,13 +100,12 @@ assert.strictEqual(indexForDirection(DOWN), 0);
     assert.deepStrictEqual(refs(root), ['a', 'c']);
     assert.strictEqual(sum(root.data.sizes), 1000,
         'and still sums to the group length, so the row has no hole in it');
-    void a; void c;
 }
 
 {
     const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 1000, h: 800 }));
     const inner = appendChild(root, node(newGroup(HORIZONTAL, { x: 0, y: 0, w: 500, h: 800 })));
-    const other = appendChild(root, mk('other'));
+    appendChild(root, mk('other'));
     const a = appendChild(inner, mk('a'));
     const b = appendChild(inner, mk('b'));
 
@@ -122,7 +116,6 @@ assert.strictEqual(indexForDirection(DOWN), 0);
         'the group is gone and its survivor took its index, not the end of the row');
     assert.strictEqual(b.parent, root, 'the survivor was reparented');
     assert.strictEqual(dataLen(root.data), 2, "the root's own size vector is untouched");
-    void inner; void other;
 }
 
 // measure flattens one-child groups anyway, so this pins only the visible outcome; the
@@ -149,7 +142,6 @@ assert.strictEqual(indexForDirection(DOWN), 0);
     const after = unmapInternal(root, a);
     assert.strictEqual(after, b, 'dissolving the root group promotes the survivor to root');
     assert.strictEqual(b.parent, null, 'and it has no parent left');
-    void a;
 }
 
 {
@@ -168,15 +160,14 @@ assert.strictEqual(indexForDirection(DOWN), 0);
 
 {
     const root = node(newGroup(VERTICAL, { x: 0, y: 0, w: 900, h: 800 }));
-    const a = appendChild(root, mk('a'));
+    appendChild(root, mk('a'));
     const b = appendChild(root, mk('b', { x: 0, y: 0, w: 300, h: 800 }));
-    const c = appendChild(root, mk('c'));
+    appendChild(root, mk('c'));
 
     const g = newGroupAround(b, mk('d'), HORIZONTAL);
     assert.strictEqual(indexIn(root, g), 1, 'the group took the target index, between a and c');
     assert.deepStrictEqual(refs(root), ['a', '<group>', 'c']);
     assert.deepStrictEqual(refs(g), ['b', 'd']);
-    void a; void c;
 }
 
 console.log('ALL OK');
