@@ -83,7 +83,7 @@ export async function createWorld(argv, opts = {}) {
 
     const ws = {
         windowAdded: sig(), windowRemoved: sig(), windowActivated: sig(), currentDesktopChanged: sig(),
-        desktops: desks, activeWindow: null, cursorPos: { x: 0, y: 0 }, activeScreen: out,
+        desktops: desks, cursorPos: { x: 0, y: 0 }, activeScreen: out,
         clientArea: () => ({ ...area }),
         createDesktop(pos) { if (dynamic) desks.splice(pos, 0, mkDesk()); },
         removeDesktop(d) {
@@ -91,7 +91,15 @@ export async function createWorld(argv, opts = {}) {
             if (dynamic && i >= 0) { desks.splice(i, 1); removed.push(d.id); }
         },
         showOutline() {}, hideOutline() {},
+        stackingOrder: [],
+        raiseWindow(w) { const o = ws.stackingOrder; if (o.includes(w)) o.splice(o.indexOf(w), 1); o.push(w); },
     };
+    // Activation raises, as KWin does by default.
+    let active = null;
+    Object.defineProperty(ws, 'activeWindow', {
+        get: () => active,
+        set(w) { active = w; if (w) ws.raiseWindow(w); },
+    });
     if (announceDesktop) {
         let cur = desks[0];
         Object.defineProperty(ws, 'currentDesktop', {
@@ -160,7 +168,7 @@ export async function createWorld(argv, opts = {}) {
         Object.defineProperty(w, 'frameGeometry', {
             get: () => w._g,
             set(g) {
-                writes.push(`${w.resourceClass} ${fmt(g)}`);
+                writes.push({ w, g: { x: g.x, y: g.y, width: g.width, height: g.height } });
                 if (w.deaf) return;
                 const lo = (k) => Math.max(w.floor[k], w.minSize[k]);
                 const px = scale ? (v) => Math.round(v * scale) / scale : (v) => v;
@@ -196,11 +204,19 @@ export async function createWorld(argv, opts = {}) {
             ws.windowAdded.emit(w);
             return world.focus(w);
         },
-        close(w) { wins.splice(wins.indexOf(w), 1); ws.windowRemoved.emit(w); },
+        close(w) {
+            wins.splice(wins.indexOf(w), 1);
+            if (ws.stackingOrder.includes(w)) ws.stackingOrder.splice(ws.stackingOrder.indexOf(w), 1);
+            ws.windowRemoved.emit(w);
+        },
+        // Of `list`, the window KWin draws on top: the last in stacking order.
+        onTop: (list) => ws.stackingOrder.filter((w) => list.includes(w)).pop(),
         closeAll() { for (const w of wins.slice()) world.close(w); },
         settle({ n = 6, step = 800 } = {}) { for (let i = 0; i < n; i++) { now += step; P.reconcile(); } },
         // Every geometry write made during fn, as "cls x,y wxh"; [] means it settled.
-        count(fn) { writes = []; fn(); return writes; },
+        count(fn) { return world.requested(fn).map(({ w, g }) => `${w.resourceClass} ${fmt(g)}`); },
+        // The same writes as {w, g}, g as requested rather than as landed.
+        requested(fn) { writes = []; fn(); return writes; },
         tally(fn) {
             const per = {};
             for (const l of world.count(fn)) { const c = l.split(' ')[0]; per[c] = (per[c] || 0) + 1; }
@@ -230,6 +246,25 @@ export async function createWorld(argv, opts = {}) {
             const from = logged.length;
             P.action('dump');
             return logged.slice(from).join('\n').split('\n');
+        },
+        // The rect the tiler wants for each window by class, before the client clamps it. Read from dump,
+        // not from the writes: a rect the window already has is not written again.
+        wanted() {
+            const out = {};
+            for (const l of world.dump()) {
+                const m = /^win (\S+) .* want=(-?\d+),(-?\d+) (\d+)x(\d+)/.exec(l);
+                if (m) out[m[1]] = { x: +m[2], y: +m[3], width: +m[4], height: +m[5] };
+            }
+            return out;
+        },
+        // The slot the tree gives each lone window by class, before any minimum enlarges the request.
+        slots() {
+            const out = {};
+            for (const l of world.dump()) {
+                const m = /^\s+(\S+) \[(-?\d+),(-?\d+) (\d+)x(\d+)\]$/.exec(l);
+                if (m) out[m[1]] = { x: +m[2], y: +m[3], width: +m[4], height: +m[5] };
+            }
+            return out;
         },
         // An `audit:` line means the tiler found its tree in a state it should never reach and repaired it.
         audit: () => logged.join('\n').split('\n').filter((l) => l.startsWith('audit:')),

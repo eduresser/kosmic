@@ -103,6 +103,39 @@ const settle = (n = 2) => W.settle({ n });
   arm();
 }
 
+// A learned floor goes stale when the client starts accepting less (smaller font, zoom); narrowing the
+// window is the cue to offer it less again.
+{
+  const [a, b] = reset(2);
+  a.floor.width = 1000;
+  a._g = { ...g(a), width: 1000 };
+  settle(4);
+  assert.ok(Math.round(g(a).width) >= 1000, `2c a holds the floor it was learned from: ${show()}`);
+  assert.deepEqual(W.count(() => settle(4)), [], '2c and that settles');
+  a.floor.width = 0;
+  advance(5000);
+  focus(a);
+  arm();
+  for (let i = 0; i < 3; i++) arrow('left');
+  arm();
+  settle(4);
+  assert.ok(Math.round(g(a).width) < 1000, `2c Left narrows it below the floor it no longer has: ${show()}`);
+  assert.deepEqual(W.count(() => settle(4)), [], '2c and it settles there');
+
+  // A client that still enforces it is offered less once per press, refuses, and is learned again.
+  a.floor.width = 1000;
+  a._g = { ...g(a), width: 1000 };
+  settle(4);
+  advance(5000);
+  focus(a);
+  arm();
+  for (let i = 0; i < 3; i++) arrow('left');
+  arm();
+  settle(4);
+  assert.ok(Math.round(g(b).x) >= Math.round(g(a).x + g(a).width), `2c the neighbour gave the floor back: ${show()}`);
+  assert.deepEqual(W.count(() => settle(4)), [], '2c and nothing keeps bouncing');
+}
+
 // The column is made by splitting, so the pair starts even and only the arrow moves the seam.
 {
   const [a, b] = reset(2);
@@ -188,6 +221,9 @@ const settle = (n = 2) => W.settle({ n });
   P.action('resize-arm');
   P.action('resize-arm');
   assert.equal(ui.activeMode, 'resize', '5 and holding it does not toggle back off');
+  advance(1000);
+  P.action('resize-arm');
+  assert.equal(ui.activeMode, 'resize', '5 nor does a begin past the repeat window');
 
   const before = Math.round(g(p).width);
   arrow('right');

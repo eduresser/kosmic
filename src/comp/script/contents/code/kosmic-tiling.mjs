@@ -32,12 +32,12 @@ let TAB_BAR = true;
 let BAR_HEIGHT = 28;
 let NEW_WORKSPACE_TILED = true;
 let barH = BAR_HEIGHT;
-let inner = 8, outer = 0;
+const gapsNow = () => ({ outer: GAP_OUTER, inner: GAP_INNER });
 
 const exceptions = C.compileExceptions(C.DEFAULT_EXCEPTIONS,
     (rule, err) => log("bad tiling exception " + JSON.stringify(rule) + ": " + err));
 
-export function log(m) { if (dbg) dbg(String(m)); }
+function log(m) { if (dbg) dbg(String(m)); }
 
 const clone = (r) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
 const toGeo = (r) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
@@ -47,7 +47,7 @@ const north = (r) => [r.x + r.width / 2, r.y];
 const east = (r) => [r.x + r.width, r.y + r.height / 2];
 const south = (r) => [r.x + r.width / 2, r.y + r.height];
 const west = (r) => [r.x, r.y + r.height / 2];
-const fg = (w) => ({ x: w.frameGeometry.x, y: w.frameGeometry.y, width: w.frameGeometry.width, height: w.frameGeometry.height });
+const fg = (w) => clone(w.frameGeometry);
 
 // Declarative (QML) KWin scripts expose the list as the `windows` property; the JS API has windowList().
 function allWindows() {
@@ -64,6 +64,8 @@ function workArea(w) {
     const d = w.desktops.length > 0 ? w.desktops[0] : ws.currentDesktop;
     return clone(ws.clientArea(kw.MaximizeArea, w.output, d));
 }
+const onCurrentDesktop = (w) =>
+    w.desktops.length > 0 && (!ws.currentDesktop || w.desktops[0].id === ws.currentDesktop.id);
 const appIdOf = (w) => String(w.resourceClass || "");
 const captionOf = (w) => { try { return String(w.caption || ""); } catch (e) { return ""; } };
 
@@ -96,7 +98,7 @@ function isMaximized(w) {
         const n = Number(w.maximizeMode);
         if (!Number.isNaN(n)) return n !== 0;
     } catch (e) { return false; }
-    if (outer < 3) return false;   // without a gap a lone tiled window is indistinguishable from a maximized one
+    if (GAP_OUTER < 3) return false;   // without a gap a lone tiled window is indistinguishable from a maximized one
     const a = workArea(w), g = fg(w);
     return Math.abs(g.x - a.x) < 3 && Math.abs(g.y - a.y) < 3 &&
         Math.abs(g.width - a.width) < 3 && Math.abs(g.height - a.height) < 3;
@@ -156,6 +158,8 @@ const rectKey = (r) => Math.round(r.x) + "," + Math.round(r.y) + " " + Math.roun
 // KWin snaps to the device pixel grid (788 -> 788.125 at scale 1.6) and terminals round to cells;
 // tolerance is one logical pixel, inclusive: Konsole lands exactly one short on every tile.
 const TOLERANCE = 1;
+const drifted = (g, a) => Math.abs(g.x - a.x) > 2 || Math.abs(g.y - a.y) > 2 ||
+    g.width > a.width + 2 || g.height > a.height + 2;
 const inPlace = (c, g) =>
     Math.abs(c.x - g.x) <= TOLERANCE && Math.abs(c.y - g.y) <= TOLERANCE &&
     Math.abs(c.width - g.width) <= TOLERANCE && Math.abs(c.height - g.height) <= TOLERANCE;
@@ -168,12 +172,12 @@ function batched(fn) {
     arrange();
 }
 
-function record(n, g) {
+function record(n, g, area) {
     const d = n.data;
     const r = toRect(g);
     if (!d.stacked) {
         const w = winOf(d.ref);
-        if (w) requested.set(d.ref, { w, r });
+        if (w) requested.set(d.ref, { w, r: fitMinimum(d.ref, w, r, area, 0) });
         return;
     }
     const s = stackUi(d);
@@ -181,8 +185,42 @@ function record(n, g) {
     const under = { x: r.x, y: r.y + barH, width: r.width, height: r.height - barH };
     for (const ref of d.windows) {
         const w = winOf(ref);
-        if (w) requested.set(ref, { w, r: clone(under) });
+        if (w) requested.set(ref, { w, r: fitMinimum(ref, w, under, area, barH) });
     }
+}
+
+// `top` keeps a stack's members under its bar.
+function bounds(area, top) {
+    const e = GAP_OUTER + GAP_INNER;
+    return { x0: area.x + e, y0: area.y + e + top, x1: area.x + area.w - e, y1: area.y + area.h - e };
+}
+function shiftInside(pos, len, lo, hi) { return Math.max(lo, Math.min(pos, hi - len)); }
+
+// A refused slot grows from its origin past the screen edge; asking for the minimum shifted inside overlaps
+// neighbours instead, and still covers the slot.
+function fitMinimum(ref, w, r, area, top) {
+    if (!area) return r;
+    const k = minimums.get(ref), dm = declaredMin(w);
+    const mw = Math.max(k ? k.w : 0, dm.width), mh = Math.max(k ? k.h : 0, dm.height);
+    if (mw <= r.width && mh <= r.height) return r;
+    const b = bounds(area, top);
+    const out = clone(r);
+    if (mw > r.width) { out.width = Math.min(mw, b.x1 - b.x0); out.x = shiftInside(r.x, out.width, b.x0, b.x1); }
+    if (mh > r.height) { out.height = Math.min(mh, b.y1 - b.y0); out.y = shiftInside(r.y, out.height, b.y0, b.y1); }
+    return out;
+}
+
+// For an overflow not yet learned. Bypasses `applied` so learnMinimum still sees it; held like a refusal.
+const pulled = new Map();
+function pullInside(ref, w, g, a, area) {
+    const n = nodeFor(ref);
+    const b = bounds(area, n && n.data.stacked ? barH : 0);
+    const x = Math.round(shiftInside(g.x, Math.min(g.width, b.x1 - b.x0), b.x0, b.x1));
+    const y = Math.round(shiftInside(g.y, Math.min(g.height, b.y1 - b.y0), b.y0, b.y1));
+    if (Math.abs(x - g.x) <= TOLERANCE && Math.abs(y - g.y) <= TOLERANCE) return;
+    if (DEBUG) log("pull inside " + w.resourceClass + " " + rectKey(g) + " -> " + x + "," + y);
+    w.frameGeometry = Qt.rect(x, y, Math.round(g.width), Math.round(g.height));
+    pulled.set(ref, { want: rectKey(a), at: rectKey(fg(w)) });
 }
 
 function arrange() {
@@ -195,7 +233,7 @@ function arrange() {
         if (w.tile) w.tile = null;
         const c = w.frameGeometry;
         // Rewriting a rect the window already has replays the geometry animation (every window twitches).
-        if (inPlace(c, g)) { refused.delete(ref); continue; }
+        if (inPlace(c, g)) { refused.delete(ref); pulled.delete(ref); continue; }
         // Re-asking a client that did not move only restarts its resize; cosmic-comp likewise waits for acks
         // (TilingBlocker, CosmicMapped::latest_size_committed).
         const no = refused.get(ref);
@@ -203,7 +241,10 @@ function arrange() {
             if (DEBUG) log("skip refused " + w.resourceClass + " want=" + rectKey(g) + " is=" + rectKey(c));
             continue;
         }
+        const p = pulled.get(ref);
+        if (p && p.want === rectKey(g) && p.at === rectKey(c)) continue;
         if (DEBUG) log("write " + w.resourceClass + " " + rectKey(c) + " -> " + rectKey(g));
+        pulled.delete(ref);
         w.frameGeometry = Qt.rect(g.x, g.y, g.width, g.height);
     }
     syncBars();
@@ -222,8 +263,7 @@ function layout(key) {
         return;
     }
     sp.area = area;
-    const gaps = { outer: outer, inner: inner };
-    let r = C.measure(sp.tiling, area, gaps);
+    let r = C.measure(sp.tiling, area, gapsNow());
     sp.tiling = r.root;
     // Minimums are read against this layout's geometry, and group orientation and parent width depend on
     // each other, so measure repeats; a layout still moving after three passes will not settle.
@@ -231,10 +271,10 @@ function layout(key) {
         const fix = clampSizes(sp.tiling);
         sp.infeasible = fix.infeasible;
         if (!fix.changed) break;
-        r = C.measure(sp.tiling, area, gaps);
+        r = C.measure(sp.tiling, area, gapsNow());
         sp.tiling = r.root;
     }
-    for (const c of r.configures) record(c.node, c.geo);
+    for (const c of r.configures) record(c.node, c.geo, area);
     arrange();
 }
 function layoutAll() { for (const key of Array.from(spaces.keys())) layout(key); }
@@ -269,12 +309,8 @@ function minAlong(n, o) {
         }
     }
     if (!C.isPlaceholder(d) && d.stacked && o === C.HORIZONTAL) v += barH;
-    // Same arithmetic as measure(): half an inner gap on a side with a neighbour, a whole one otherwise.
-    const near = o === C.VERTICAL ? C.LEFT : C.UP;
-    const far = o === C.VERTICAL ? C.RIGHT : C.DOWN;
-    v += C.hasAdjacentNode(n, near) ? C.idiv(inner, 2) : inner;
-    v += C.hasAdjacentNode(n, far) ? C.idiv(inner, 2) : inner;
-    return v;
+    const s = C.insets(n, GAP_INNER);
+    return v + (o === C.VERTICAL ? s.l + s.r : s.t + s.b);
 }
 
 // Checking only the split axis made two stubborn windows alternate orientation on every pass.
@@ -384,6 +420,19 @@ function mapWindow(w, direction) {
     layout(key);
 }
 
+// Index kept, as stack.rs remove_window (active.min(len - 1)); `keepFocus`: a dragged member keeps it.
+function removeMember(d, ref, keepFocus) {
+    const shown = d.ref;
+    const held = !keepFocus && [cur, ws.activeWindow].some((w) => w && d.windows.indexOf(refOf(w)) >= 0);
+    d.windows.splice(d.windows.indexOf(ref), 1);
+    C.stackSetActive(d, d.active);
+    const w = d.ref !== shown && winOf(d.ref);
+    if (!w) return;
+    if (held) ws.activeWindow = w;
+    else raise(w);
+}
+function raise(w) { try { if (typeof ws.raiseWindow === "function") ws.raiseWindow(w); } catch (e) {} }
+
 // Does not trust homeOf: a node it forgot is invisible elsewhere and shows as a rectangle of wallpaper.
 function unmapRef(ref) {
     const touched = [];
@@ -397,9 +446,7 @@ function unmapRef(ref) {
             hit = true;
             const d = n.data;
             if (d.windows.length > 1) {
-                const i = d.windows.indexOf(ref);
-                d.windows.splice(i, 1);
-                C.stackSetActive(d, i === d.windows.length ? i - 1 : d.active > i ? d.active - 1 : d.active);
+                removeMember(d, ref);
                 continue;
             }
             dropStackUi(d);
@@ -414,9 +461,21 @@ function unmapWindow(w) {
     for (const key of unmapRef(refOf(w))) layout(key);
 }
 
+function untile(w) {
+    unmapWindow(w);
+    forget(refOf(w));
+}
+function retile(w, leaving) {
+    batched(() => {
+        if (leaving) { if (attached(w)) untile(w); }
+        else if (shouldTile(w) && !attached(w)) mapWindow(w, null);
+    });
+}
+
 function forget(ref) {
     applied.delete(ref);
     refused.delete(ref);
+    pulled.delete(ref);
     lastSeen.delete(ref);
 }
 
@@ -459,8 +518,7 @@ function toggleFloating() {
 
 // Focus can sit on a window of another desktop; "toggle tiling" must act on the space on screen.
 function currentKey() {
-    const now = ws.currentDesktop ? ws.currentDesktop.id : null;
-    const here = (m) => m && m.desktops.length === 1 && (!now || m.desktops[0].id === now);
+    const here = (m) => m && m.desktops.length === 1 && onCurrentDesktop(m);
     const w = ws.activeWindow;
     if (here(w)) return homeOf.get(refOf(w)) || keyOf(w);
     for (const m of allWindows()) {
@@ -506,12 +564,10 @@ function publishTiling(force) {
 // neighbour, and then the geometric one is what the user sees.
 function visibleTiled() {
     const out = [];
-    for (const [ref, key] of homeOf) {
+    for (const ref of homeOf.keys()) {
         const w = winOf(ref);
-        if (!w || w.minimized || w.desktops.length === 0) continue;
-        if (ws.currentDesktop && w.desktops[0].id !== ws.currentDesktop.id) continue;
+        if (!w || w.minimized || !onCurrentDesktop(w)) continue;
         if (isHidden(ref)) continue;
-        void key;
         out.push(w);
     }
     return out;
@@ -530,7 +586,7 @@ function neighbor(w, dir) {
     const list = visibleTiled().filter((o) => o !== w && filt(fg(o))).sort((x, y) => d(fg(x)) - d(fg(y)));
     return list.length ? list[0] : null;
 }
-export function focusDir(dir) {
+function focusDir(dir) {
     const w = ws.activeWindow;
     if (!w) return;
     const n = neighbor(w, dir);
@@ -621,8 +677,8 @@ function barVisible(s) {
     const d = s.data;
     if (!TAB_BAR || !s.bar || !d.stacked) return false;
     const w = winOf(d.ref);
-    if (!w || w.minimized || w.fullScreen || w.desktops.length === 0) return false;
-    return !ws.currentDesktop || w.desktops[0].id === ws.currentDesktop.id;
+    if (!w || w.minimized || w.fullScreen) return false;
+    return onCurrentDesktop(w);
 }
 function iconOf(w) { try { return w.icon; } catch (e) { return null; } }
 function syncBars() {
@@ -726,14 +782,13 @@ let armAt = 0;
 let armRepeating = false;
 
 function toggleMode(name) {
-    const chord = name;
     const now = Date.now();
-    if (chord === armLast && now - armAt < (armRepeating ? ARM_GAP : ARM_DELAY)) {
+    if (name === armLast && now - armAt < (armRepeating ? ARM_GAP : ARM_DELAY)) {
         armAt = now;
         armRepeating = true;
         return;
     }
-    armLast = chord;
+    armLast = name;
     armAt = now;
     armRepeating = false;
     if (mode === name) { exitMode(); return; }
@@ -745,22 +800,18 @@ function enterMode(name) {
     if (!w || !attached(w)) return;
     mode = name;
     swapFrom = name === "swap" ? refOf(w) : null;
-    resizeAmount = RESIZE_FROM;
-    resizeLast = "";
-    resizeAt = 0;
+    resetResize();
     ui.activeMode = name;
     try { if (ui.modeOsd) ui.modeOsd(name); } catch (e) {}
     updateSelection();
 }
-export function exitMode() {
+function exitMode() {
     if (!mode) return;
     const was = mode, from = swapFrom;
     mode = "";
     swapFrom = null;
     ui.activeMode = "";
-    resizeAmount = RESIZE_FROM;
-    resizeLast = "";
-    resizeAt = 0;
+    resetResize();
     if (was === "swap") doSwap(from);
     updateSelection();
 }
@@ -775,6 +826,11 @@ const RESIZE_REPEAT = 200;
 let resizeAmount = RESIZE_FROM;
 let resizeLast = "";
 let resizeAt = 0;
+function resetResize() {
+    resizeAmount = RESIZE_FROM;
+    resizeLast = "";
+    resizeAt = 0;
+}
 // The arrow names the size, not the edge (Right widens, Up shortens). The trailing seam goes first; the
 // leading one is a second chance when the neighbour sits on MIN_PANE.
 const AXIS = {
@@ -783,7 +839,6 @@ const AXIS = {
     up:    { edges: [C.EDGE_BOTTOM, C.EDGE_TOP], grow: false },
     down:  { edges: [C.EDGE_BOTTOM, C.EDGE_TOP], grow: true },
 };
-const DIR_OF = { left: C.LEFT, right: C.RIGHT, up: C.UP, down: C.DOWN };
 
 function resizeStep(dir) {
     const w = ws.activeWindow;
@@ -797,6 +852,13 @@ function resizeStep(dir) {
     resizeAt = now;
     resizeAmount = Math.min(resizeAmount + RESIZE_BY, RESIZE_TO);
     const axis = AXIS[dir];
+    if (stepSeam(sp, n, axis, w)) return;
+    // A learned minimum outlives the client enforcing it (smaller font, zoom); narrowing on it offers less,
+    // and a client that still refuses overflows and is learned again.
+    if (!axis.grow && forgetLearned(n.data, dir === "left" ? "w" : "h")) stepSeam(sp, n, axis, w);
+}
+
+function stepSeam(sp, n, axis, w) {
     const towards = axis.grow ? C.OUTWARDS : C.INWARDS;
     // clampSizes puts the seam back when the neighbour sits on its own minimum.
     for (const edge of axis.edges) {
@@ -805,8 +867,22 @@ function resizeStep(dir) {
         if (!r.changed) continue;
         layoutOf(refOf(w));
         const now = n.data.geo;
-        if (now.w !== was.w || now.h !== was.h) return;
+        if (now.w !== was.w || now.h !== was.h) return true;
     }
+    return false;
+}
+
+function forgetLearned(d, k) {
+    if (!C.isMapped(d)) return false;
+    let any = false;
+    for (const ref of d.windows) {
+        const m = minimums.get(ref);
+        if (!m || !(m[k] > 0)) continue;
+        m[k] = 0;
+        overflowSince.delete(ref);
+        any = true;
+    }
+    return any;
 }
 
 // As upstream (grabs/swap.rs, input/mod.rs :2420): trade when the mode ends. Swapping with the
@@ -859,7 +935,6 @@ function cloneTree(root, focused) {
     return { root: copy(root, null), focused: mapped };
 }
 
-const gapsNow = () => ({ outer: outer, inner: inner });
 const fitsIn = (root, area) => keepsStructure(C.measure(root, area, gapsNow()).root);
 
 // Neighbours resizing around a window that stays put reads as a press that did nothing.
@@ -944,7 +1019,7 @@ function halveAtEdge(root, f, d, area) {
     const size = (mine) => { g.data.sizes = edge ? [total - mine, mine] : [mine, total - mine]; };
     size(C.idiv(total, 2));
     if (!fitsIn(g, area)) size(total - minAlong(rest, along));
-    if (g.data.sizes[edge] <= was + inner || !fitsIn(g, area)) return null;
+    if (g.data.sizes[edge] <= was + GAP_INNER || !fitsIn(g, area)) return null;
     return g;
 }
 
@@ -953,11 +1028,10 @@ const MAX_MOVE_HOPS = 16;
 function planMove(sp, n, dir, key, exit) {
     const area = areaOf(key);
     if (!area || !sp.tiling || !keepsStructure(sp.tiling)) return null;
-    const d = DIR_OF[dir];
     if (!exit) {
         const g = cloneTree(sp.tiling, n);
         if (g.focused) {
-            const r = growAcross(g.root, g.focused, d);
+            const r = growAcross(g.root, g.focused, dir);
             if (r && fitsIn(r, area)) return { grow: true };
         }
     }
@@ -967,13 +1041,13 @@ function planMove(sp, n, dir, key, exit) {
     const start = settledRect(t.root, area, ref);
     let root = t.root;
     for (let k = 1; k <= MAX_MOVE_HOPS; k++) {
-        const r = C.moveCurrentNode(root, t.focused, d);
+        const r = C.moveCurrentNode(root, t.focused, dir);
         root = r.root;
         if (r.result === C.MOVE_NONE) return k === 1 ? { none: true } : null;
         if (r.result === C.MOVE_FURTHER) {
             if (!exit) return { none: true };
             const c = cloneTree(root, t.focused);
-            if (c.focused && halveAtEdge(c.root, c.focused, d, area)) return { steps: k - 1, half: true };
+            if (c.focused && halveAtEdge(c.root, c.focused, dir, area)) return { steps: k - 1, half: true };
             return { steps: k - 1, further: true };
         }
         if (r.shiftFocus) return { steps: k };
@@ -997,15 +1071,15 @@ function moveWindow(dir) {
         if (plan && plan.none) return;
         let r = null;
         if (plan && plan.grow) {
-            sp.tiling = growAcross(sp.tiling, n, DIR_OF[dir]);
+            sp.tiling = growAcross(sp.tiling, n, dir);
             r = { result: C.MOVE_DONE };
         } else if (plan) {
             for (let k = 0; k < plan.steps; k++) {
-                r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
+                r = C.moveCurrentNode(sp.tiling, n, dir);
                 sp.tiling = r.root;
             }
             if (plan.half) {
-                sp.tiling = halveAtEdge(sp.tiling, n, DIR_OF[dir], areaOf(homeOf.get(ref))) || sp.tiling;
+                sp.tiling = halveAtEdge(sp.tiling, n, dir, areaOf(homeOf.get(ref))) || sp.tiling;
                 r = { result: C.MOVE_DONE };
             }
             // Creating the workspace relays out before the window leaves, which would undo the skipped steps.
@@ -1014,7 +1088,7 @@ function moveWindow(dir) {
                 r = { result: C.MOVE_FURTHER };
             }
         } else {
-            r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
+            r = C.moveCurrentNode(sp.tiling, n, dir);
             sp.tiling = r.root;
         }
         if (r.result === C.MOVE_DONE) {
@@ -1200,9 +1274,13 @@ function ensureLastEmpty(ignored) {
     }
 }
 
+function collectWorkspaces(ignored) {
+    try { ensureLastEmpty(ignored); } catch (e) { log("workspace list error: " + e); }
+}
+
 export function sweepWorkspaces() {
     sweepPending = false;
-    try { ensureLastEmpty(null); } catch (e) { log("workspace list error: " + e); }
+    collectWorkspaces(null);
 }
 function desktopSwitched() {
     if (!ui || !ui.sweepWhenIdle) return;
@@ -1274,7 +1352,7 @@ function showDragPreview() {
 // (:2998), so the same insets are applied before framing them.
 function contentRect(n) {
     const g = n.data.geo;
-    if (!C.isGroup(n.data)) return { x: g.x, y: g.y, width: g.w, height: g.h };
+    if (!C.isGroup(n.data)) return toRect(g);
     return slotRect(n);
 }
 
@@ -1302,10 +1380,7 @@ function selectionRect(n) {
 
 function slotRect(n) {
     const g = n.data.geo;
-    const l = C.hasAdjacentNode(n, C.LEFT) ? C.idiv(inner, 2) : inner;
-    const t = C.hasAdjacentNode(n, C.UP) ? C.idiv(inner, 2) : inner;
-    const r = C.hasAdjacentNode(n, C.RIGHT) ? C.idiv(inner, 2) : inner;
-    const b = C.hasAdjacentNode(n, C.DOWN) ? C.idiv(inner, 2) : inner;
+    const { l, t, r, b } = C.insets(n, GAP_INNER);
     return { x: g.x + l, y: g.y + t, width: g.w - l - r, height: g.h - t - b };
 }
 
@@ -1318,9 +1393,8 @@ function startDrag(w) {
     if (!n) return;
     const d = n.data;
     if (d.windows.length > 1) {
-        const i = d.windows.indexOf(ref);
-        d.windows.splice(i, 1);
-        C.stackSetActive(d, i === d.windows.length ? i - 1 : d.active > i ? d.active - 1 : d.active);
+        removeMember(d, ref, true);
+        raise(w);
         setStacked(ref, false);
         grab.data = C.newMapped(ref, C.copyGeo(d.geo));
         grab.zone = null;
@@ -1399,6 +1473,11 @@ function commitZone() {
     layout(grab.key);
 }
 
+function dropGrabNodes(sp, g) {
+    if (g.dropNode) sp.tiling = C.unmapInternal(sp.tiling, g.dropNode);
+    if (g.phNode) sp.tiling = C.unmapInternal(sp.tiling, g.phNode);
+}
+
 function finishDrag(g) {
     const sp = spaces.get(g.key);
     const ref = refOf(g.w);
@@ -1420,8 +1499,7 @@ function finishDrag(g) {
     } else if (g.data) {
         sp.tiling = C.mapToTree(sp.tiling, C.node(g.data), null, null, sp.area);
     } else {
-        if (g.dropNode) sp.tiling = C.unmapInternal(sp.tiling, g.dropNode);
-        if (g.phNode) sp.tiling = C.unmapInternal(sp.tiling, g.phNode);
+        dropGrabNodes(sp, g);
         layout(g.key);
         if (shouldTile(g.w)) mapWindow(g.w, null);
         return;
@@ -1518,32 +1596,28 @@ function connectWindow(w) {
         if (w === ws.activeWindow) updateSelection();
         if (!manual && attached(w)) {
             const a = applied.get(ref), g = fg(w);
-            if (!a || Math.abs(g.x - a.x) > 2 || Math.abs(g.y - a.y) > 2 ||
-                g.width > a.width + 2 || g.height > a.height + 2) enforceSoon();
+            if (!a || drifted(g, a)) enforceSoon();
         }
     });
     if (w.captionChanged && w.captionChanged.connect) {
         w.captionChanged.connect(() => { const n = nodeFor(ref); if (n && n.data.stacked) syncBars(); });
     }
     for (const sig of ["maximizedChanged", "maximizedHorizontallyChanged", "maximizedVerticallyChanged"]) {
-        if (w[sig] && w[sig].connect) w[sig].connect(() => onMaximizeChanged(w));
+        if (w[sig] && w[sig].connect) w[sig].connect(() => retile(w, isMaximized(w)));
     }
     w.minimizedChanged.connect(() => batched(() => {
         if (w.minimized) {
-            if (attached(w)) { rememberSibling(w); unmapWindow(w); forget(ref); }
+            if (attached(w)) { rememberSibling(w); untile(w); }
         } else if (shouldTile(w) && !attached(w)) {
             restoreSlot(w);
         }
     }));
-    w.fullScreenChanged.connect(() => batched(() => {
-        if (w.fullScreen) { if (attached(w)) { unmapWindow(w); forget(ref); } }
-        else if (shouldTile(w) && !attached(w)) mapWindow(w, null);
-    }));
+    w.fullScreenChanged.connect(() => retile(w, w.fullScreen));
     // Not while dragged: KWin reports the new desktop as the pointer crosses; finishDrag settles it once.
     const moved = () => {
         if (grab && grab.w === w) return;
         if (!attached(w) || homeOf.get(ref) === keyOf(w)) return;
-        batched(() => { unmapWindow(w); forget(ref); if (shouldTile(w)) mapWindow(w, null); });
+        batched(() => { untile(w); if (shouldTile(w)) mapWindow(w, null); });
     };
     w.desktopsChanged.connect(moved);
     if (w.outputChanged) w.outputChanged.connect(moved);
@@ -1575,9 +1649,12 @@ function focusWindow() {
     return null;
 }
 
+function unmark() {
+    if (marked !== null) { marked = null; ui.hideSelection(); }
+}
 function updateSelection() {
     if (!ui || typeof ui.showSelection !== "function") return;
-    if (grab) { if (marked !== null) { marked = null; ui.hideSelection(); } return; }
+    if (grab) { unmark(); return; }
 
     const sel = liveSelection();
     let geo = null;
@@ -1587,31 +1664,24 @@ function updateSelection() {
         geo = sel.data.geo;
     } else {
         const w = focusWindow();
-        if (!w || !w.normalWindow || w.minimized || w.fullScreen || w.desktops.length === 0 ||
-            (ws.currentDesktop && w.desktops[0].id !== ws.currentDesktop.id)) {
-            if (marked !== null) { marked = null; ui.hideSelection(); }
+        if (!w || !w.normalWindow || w.minimized || w.fullScreen || !onCurrentDesktop(w)) {
+            unmark();
             return;
         }
         const n = nodeFor(refOf(w));
         node = n;
         geo = n ? n.data.geo : toGeo(fg(w));
     }
-    if (!geo || geo.w <= 0 || geo.h <= 0) { if (marked !== null) { marked = null; ui.hideSelection(); } return; }
+    if (!geo || geo.w <= 0 || geo.h <= 0) { unmark(); return; }
     // Sent as is: growing it by a pen width would hand the effect a rect half an inner gap wider than the
     // slot, undimming a neighbour's edge.
-    const r = node ? selectionRect(node) : { x: geo.x, y: geo.y, width: geo.w, height: geo.h };
+    const r = node ? selectionRect(node) : toRect(geo);
     const key = rectKey(r);
     if (key === marked) return;
     marked = key;
     ui.showSelection(r.x, r.y, r.width, r.height);
 }
 
-function onMaximizeChanged(w) {
-    batched(() => {
-        if (isMaximized(w)) { if (attached(w)) { unmapWindow(w); forget(refOf(w)); } }
-        else if (shouldTile(w) && !attached(w)) mapWindow(w, null);
-    });
-}
 function unmaximizeOthers(active) {
     if (!active || !canTile(active)) return;
     const key = keyOf(active);
@@ -1631,7 +1701,7 @@ function onAdded(w) {
     });
     // After the tiler: in unspecified order the trailing empty workspace could be collected out from under
     // a space being laid out.
-    try { ensureLastEmpty(null); } catch (e) { log("workspace list error: " + e); }
+    collectWorkspaces(null);
 }
 function onRemoved(w) {
     const ref = refOf(w);
@@ -1641,8 +1711,7 @@ function onRemoved(w) {
             grab = null; pending = null; manual = false; hidePreview();
             const sp = spaces.get(g.key);
             if (sp) {
-                if (g.dropNode) sp.tiling = C.unmapInternal(sp.tiling, g.dropNode);
-                if (g.phNode) sp.tiling = C.unmapInternal(sp.tiling, g.phNode);
+                dropGrabNodes(sp, g);
                 homeOf.delete(ref);
                 layout(g.key);
             }
@@ -1660,7 +1729,7 @@ function onRemoved(w) {
     if (prev === w) prev = null;
     try { updateSelection(); } catch (e) {}
     // KWin still lists a window whose removal it just announced; counting it would keep its workspace alive.
-    try { ensureLastEmpty(w); } catch (e) { log("workspace list error: " + e); }
+    collectWorkspaces(w);
 }
 
 function rememberSibling(w) {
@@ -1688,7 +1757,7 @@ function restoreSlot(w) {
     mapWindow(w, null);
 }
 
-export function enforceSoon() { if (ui && ui.enforceTimer) ui.enforceTimer.restart(); }
+function enforceSoon() { if (ui && ui.enforceTimer) ui.enforceTimer.restart(); }
 export function reconcile() { batched(reconcileNow); }
 function reconcileNow() {
     if (!grabbedNow()) {
@@ -1720,7 +1789,7 @@ function reconcileNow() {
         for (const n of C.preOrder(sp.tiling)) if (C.isMapped(n.data) && n.data.stackId) seen.add(n.data.stackId);
     }
     for (const id of Array.from(stacksUi.keys())) {
-        if (!seen.has(id)) { const s = stacksUi.get(id); if (s.item) { try { s.item.destroy(); } catch (e) {} } stacksUi.delete(id); }
+        if (!seen.has(id)) dropStackUi(stacksUi.get(id).data);
     }
     if (areaChanged()) layoutAll();
     enforce();
@@ -1730,14 +1799,9 @@ function reconcileNow() {
 // as wallpaper. Repairs are logged whether or not Debug is on.
 function dropRefFromNode(sp, n, ref) {
     const d = n.data;
-    const i = d.windows.indexOf(ref);
-    if (i >= 0) d.windows.splice(i, 1);
-    if (d.windows.length === 0) {
-        dropStackUi(d);
-        sp.tiling = C.unmapInternal(sp.tiling, n);
-        return;
-    }
-    C.stackSetActive(d, Math.min(d.active, d.windows.length - 1));
+    if (d.windows.length > 1) { removeMember(d, ref); return; }
+    dropStackUi(d);
+    sp.tiling = C.unmapInternal(sp.tiling, n);
 }
 
 // measure() pushes one rect per size and pops one per child, so a mismatched vector strands children;
@@ -1857,12 +1921,11 @@ function enforce() {
         // Same tolerance as the write path: a window one pixel short of its slot has taken it.
         if (inPlace(g, a)) refused.delete(ref);
         else if (!budged) refused.set(ref, { want: rectKey(a), at: now });
-        if (!budged) continue;
-        if (Math.abs(g.x - a.x) > 2 || Math.abs(g.y - a.y) > 2 ||
-            g.width > a.width + 2 || g.height > a.height + 2 ||
-            g.width < a.width - 48 || g.height < a.height - 48) dirty.add(key);
+        if (pulled.has(ref) && pulled.get(ref).at === now) continue;
+        if (!budged) { pullInside(ref, w, g, a, sp.area); continue; }
+        if (drifted(g, a) || g.width < a.width - 48 || g.height < a.height - 48) dirty.add(key);
     }
-    for (const w of maximized) { try { batched(() => { unmapWindow(w); forget(refOf(w)); }); } catch (e) {} }
+    for (const w of maximized) { try { batched(() => untile(w)); } catch (e) {} }
     for (const [key, list] of bySpace) {
         if (dirty.has(key) || (spaces.get(key) || {}).infeasible) continue;
         for (let i = 0; i < list.length && !dirty.has(key); i++) {
@@ -1936,8 +1999,6 @@ function readSettings() {
 // is on disk (measured with a probe script).
 function reloadSettings() {
     readSettings();
-    inner = GAP_INNER;
-    outer = GAP_OUTER;
     // Said again even when unmoved: a freshly loaded outline plugin knows nothing and needs the rect.
     marked = null;
     batched(() => { layoutAll(); updateSelection(); });
@@ -1947,7 +2008,6 @@ function reloadSettings() {
 export function main(api, q) {
     ws = api.workspace; kw = api.kwin; ui = q.root; dbg = q.dbg;
     readSettings();
-    inner = GAP_INNER; outer = GAP_OUTER;
     ws.windowAdded.connect(onAdded);
     ws.windowRemoved.connect(onRemoved);
     ws.windowActivated.connect((w) => {
@@ -1972,7 +2032,7 @@ export function main(api, q) {
     });
     if (ws.virtualScreenGeometryChanged) ws.virtualScreenGeometryChanged.connect(() => batched(layoutAll));
     cur = ws.activeWindow;
-    try { ensureLastEmpty(null); } catch (e) { log("workspace list error: " + e); }
+    collectWorkspaces(null);
     try { updateSelection(); } catch (e) {}
     try { publishTiling(true); } catch (e) { log("publish error: " + e); }
     batched(() => {
