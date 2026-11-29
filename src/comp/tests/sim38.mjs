@@ -1,6 +1,6 @@
 // Up and down have no workspace to fall back on (horizontal strip). Settings (930x650, as measured) beside
-// three browsers (500x80): a step that fits is taken, as cosmic-comp would; one the minimums cannot fit
-// changes nothing, rather than being turned on its side (down coming out as right) or dropped from the layout.
+// three browsers (500x80). Up grows a window into the row above and keeps its width, and only at the top does
+// it spread across; every press shows; the 120px floor holds while there is room. A step the minimums cannot fit changes nothing (it used to come out sideways or be dropped).
 // Minimums that cannot all be met: windows may overlap, but the work area is never left with a hole,
 // and no window ends up below its own minimum.
 import assert from 'node:assert';
@@ -59,26 +59,39 @@ const all = [b1, b2, b3, s];
 const snap = () => all.map(show).join(' ');
 const press = (dir) => { focus(s); P.action('window-' + dir); const at = snap(); tick(); assert.equal(at, snap(), dir + ': no state that changes on its own afterwards'); };
 
-for (const dir of ['left', 'left', 'left']) press(dir);
-assert.ok(s._g.x === 8 && s._g.height > 1000, '1 settings is the full-height left column: ' + snap());
+assert.ok([b1, b2, b3].every((w) => w._g.height >= 120), '1 the floor holds while there is room: ' + snap());
+press('left');
+const row = { ...s._g };
+assert.ok(s._g.x === 8 && s._g.y > 300, '1 settings sits bottom left, beside a browser: ' + snap());
 
 press('up');
-console.log('1 up:', snap());
-assert.ok(s._g.y === 35 && s._g.width > 1600, 'settings went to the top, full width: ' + snap());
-assert.ok([b1, b2, b3].every((w) => w._g.y > s._g.y + s._g.height), 'with the browsers below it');
-assert.ok(all.every((w) => w._g.width >= w.minSize.width && w._g.height >= w.minSize.height), 'nobody under its minimum');
-
-const top = snap();
+console.log('2 up from a row:', snap());
+assert.ok(s._g.y < row.y && s._g.width === row.width && s._g.x === row.x, '2 up only makes it taller: ' + snap());
 press('up');
-assert.equal(snap(), top, '2 up again, at the top, changes nothing');
+assert.ok(s._g.y === 35 && s._g.height > 1000 && s._g.width === row.width, '2 and again, to the full height: ' + snap());
 
-// 3. taller browsers: back in the column the layout fits, but settings on top of them would not.
+// Taller browsers still fit stacked beside the column, but not above or below settings.
 for (const w of [b1, b2, b3]) w.minSize = { width: 500, height: 250 };
-for (const dir of ['left', 'left', 'left', 'left']) press(dir);
-assert.ok(s._g.x === 8 && s._g.height > 1000, '3 settings is the full-height left column again: ' + snap());
+tick();
 const column = snap();
 for (const dir of ['up', 'down']) {
   press(dir);
-  assert.equal(snap(), column, '3 ' + dir + ' does not fit and changes nothing (down used to come out as right)');
+  assert.equal(snap(), column, '2 with taller browsers ' + dir + ' does not fit and changes nothing');
 }
+for (const w of [b1, b2, b3]) w.minSize = { width: 500, height: 80 };
+tick();
+
+press('up');
+console.log('3 up at the top:', snap());
+assert.ok(s._g.y === 35 && s._g.width > 1600, '3 at the top it spreads across instead: ' + snap());
+assert.ok([b1, b2, b3].every((w) => w._g.y > s._g.y + s._g.height), '3 with the browsers below it');
+assert.ok(all.every((w) => w._g.width >= w.minSize.width && w._g.height >= w.minSize.height), '3 nobody under its own minimum');
+const top = snap();
+press('up');
+assert.equal(snap(), top, '3 up again changes nothing');
+
+const ys = [];
+for (let i = 0; i < 3; i++) { const was = snap(); press('down'); assert.notEqual(snap(), was, '4 every down shows: ' + snap()); ys.push(s._g.y); }
+assert.ok(ys[0] < ys[1] && ys[1] < ys[2], '4 one row further each time: ' + ys);
+
 console.log('OK sim38');
