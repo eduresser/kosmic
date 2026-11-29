@@ -7,15 +7,18 @@ log="$state/setup.log"
 mkdir -p "$state"
 
 notify() {
-  notify-send --app-name=KOSMIC --icon=kosmic-tiling-symbolic "$@"
+  notify-send --app-name=KOSMIC --icon=kosmic-tiling-symbolic --expire-time=0 "$@"
 }
 
 if [ "${1:-}" != --now ]; then
   [ -e "$asked" ] && exit 0
-  : > "$asked"
-  [ "$(kreadconfig6 --file kwinrc --group Plugins --key kosmic-tilingEnabled)" = true ] && exit 0
+  if [ "$(kreadconfig6 --file kwinrc --group Plugins --key kosmic-tilingEnabled)" = true ]; then
+    : > "$asked"; exit 0
+  fi
+  # No notification server yet means no answer either: ask again at the next login.
   answer="$(notify --wait --action=setup='Activate' 'KOSMIC is installed' \
-    'Activate COSMIC-style tiling for your user. You can also do it later from the application menu: Activate KOSMIC.')"
+    'Activate COSMIC-style tiling for your user. You can also do it later from the application menu: Activate KOSMIC.')" || exit 0
+  : > "$asked"
   [ "$answer" = setup ] || exit 0
 fi
 
