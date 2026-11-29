@@ -126,8 +126,8 @@ const full = (w) => Math.round(w._g.x) === 8 && Math.round(w._g.width) === 1584;
   assert.ok(sameRow(a, b) && a._g.y < c._g.y && b._g.y < c._g.y, 'a and b share the row above');
 }
 
-// 7. every press shows: steps that only regroup (move_current_node swaps only when len == 2, :1611) are
-//    taken together with the next one.
+// 7. four presses, not three: an N-ary group holds all three siblings at once, and
+//    move_current_node only swaps when len == 2 (:1611).
 {
   const [a, b] = fresh('a', 'b');
   focus(a);
@@ -137,8 +137,15 @@ const full = (w) => Math.round(w._g.x) === 8 && Math.round(w._g.width) === 1584;
   console.log('7 after the first right:', show(c, a, b));
   assert.ok(sameRow(c, a) && c._g.x < a._g.x && a._g.x < b._g.x, 'c | a | b');
   P.action('window-right');
-  console.log('7 after the second right:', show(c, b, a));
-  assert.ok(sameRow(c, a) && c._g.x < b._g.x && b._g.x < a._g.x, 'the next press already moves a past b');
+  console.log('7 after the second right:', show(c, a, b));
+  assert.ok(c._g.x < a._g.x && a._g.x < b._g.x, 'still c | a | b, now all three in one group');
+  P.action('window-right');
+  console.log('7 after the third right:', show(c, a, b));
+  assert.ok(c._g.x < a._g.x && a._g.x < b._g.x, 'order unchanged, but a and b now share a group');
+  assert.ok(a._g.width < c._g.width, 'a and b split what was b\'s slot: ' + show(c, a, b));
+  P.action('window-right');
+  console.log('7 after the fourth right:', show(c, b, a));
+  assert.ok(b._g.x < a._g.x, 'a moved past b');
 }
 
 // 8. at the tree edge the window changes workspace; up and down have no workspace there, so they stop

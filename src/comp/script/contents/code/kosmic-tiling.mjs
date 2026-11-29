@@ -885,20 +885,13 @@ function cloneTree(root, focused) {
 const gapsNow = () => ({ outer: outer, inner: inner });
 const fitsIn = (root, area) => keepsStructure(C.measure(root, area, gapsNow()).root);
 
-function visibleShape(n) {
-    const d = n.data;
-    if (C.isMapped(d)) return (d.stacked ? "s" : "w") + d.windows.join("+");
-    if (!C.isGroup(d)) return "p";
-    if (n.children.length === 1) return visibleShape(n.children[0]);
-    const items = [];
-    const walk = (g) => {
-        for (const c of g.children) {
-            if (C.isGroup(c.data) && c.children.length > 1 && c.data.orientation === d.orientation) walk(c);
-            else items.push(visibleShape(c));
-        }
-    };
-    walk(n);
-    return d.orientation + "(" + items.join(",") + ")";
+// Neighbours resizing around a window that stays put reads as a press that did nothing.
+function settledRect(root, area, ref) {
+    const t = cloneTree(root, null).root;
+    let r = C.measure(t, area, gapsNow());
+    for (let pass = 0; pass < 3 && clampSizes(r.root).changed; pass++) r = C.measure(r.root, area, gapsNow());
+    const mine = r.configures.find((c) => C.isMapped(c.node.data) && c.node.data.windows.includes(ref));
+    return mine ? rectKey(toRect(mine.geo)) : "";
 }
 
 const before = (d) => d === C.LEFT || d === C.UP;
@@ -964,7 +957,8 @@ function planMove(sp, n, dir, key, exit) {
     }
     const t = cloneTree(sp.tiling, n);
     if (!t.focused) return null;
-    const start = visibleShape(t.root);
+    const ref = C.isMapped(n.data) ? n.data.windows[n.data.active || 0] : null;
+    const start = settledRect(t.root, area, ref);
     let root = t.root;
     for (let k = 1; k <= MAX_MOVE_HOPS; k++) {
         const r = C.moveCurrentNode(root, t.focused, d);
@@ -972,7 +966,7 @@ function planMove(sp, n, dir, key, exit) {
         if (r.result === C.MOVE_NONE) return k === 1 ? { none: true } : null;
         if (r.result === C.MOVE_FURTHER) return exit ? { steps: k - 1, further: true } : { none: true };
         if (r.shiftFocus) return { steps: k };
-        if (visibleShape(root) === start) continue;
+        if (ref && settledRect(root, area, ref) === start) continue;
         if (fitsIn(root, area)) return { steps: k };
         if (!exit) return { none: true };
     }
