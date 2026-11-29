@@ -285,6 +285,21 @@ function fitsAlong(n, q) {
     return sum <= C.lengthOf(q, n.data.geo) && widest <= C.lengthOf(cross, n.data.geo);
 }
 
+// True when no group would flip orientation or be squeezed under its minimums, i.e. when clampSizes
+// would leave the structure alone. Needs measured geometry.
+function keepsStructure(root) {
+    for (const n of C.preOrder(root)) {
+        const d = n.data;
+        if (!C.isGroup(d) || d.sizes.length !== n.children.length) continue;
+        if (!fitsAlong(n, d.orientation)) return false;
+        const total = d.sizes.reduce((x, y) => x + y, 0);
+        let want = 0;
+        for (const c of n.children) want += minAlong(c, d.orientation);
+        if (want >= total) return false;
+    }
+    return true;
+}
+
 function clampSizes(root) {
     let changed = false, infeasible = false;
     if (!root) return { changed, infeasible };
@@ -826,6 +841,7 @@ function doSwap(fromRef) {
 
 // Only left and right continue past the tree edge (workspaces are a horizontal strip); COSMIC would
 // fall back to MoveToOutput on up and down.
+const MAX_MOVE_HOPS = 16;
 function moveWindow(dir) {
     const w = ws.activeWindow;
     if (!w) return;
@@ -834,8 +850,27 @@ function moveWindow(dir) {
     const group = !!liveSelection();
     const n = sp ? selectedNode() : null;
     if (n) {
-        const r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
+        const fitted = !group && keepsStructure(sp.tiling);
+        let r = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
         sp.tiling = r.root;
+        // cosmic-comp has no minimum sizes, so every step it takes is valid there. Here a step the windows'
+        // minimums cannot fit would be flipped straight back by clampSizes and the window would never get
+        // anywhere: such a step is skipped and the next one taken, down to the neighbouring workspace. A layout
+        // that was already over its minimums is not the move's doing, and then every step stands.
+        let hopped = false;
+        for (let hop = 0; hop < MAX_MOVE_HOPS && fitted && !r.shiftFocus && r.result === C.MOVE_DONE; hop++) {
+            const area = areaOf(homeOf.get(ref));
+            if (!area) break;
+            sp.tiling = C.measure(sp.tiling, area, { outer: outer, inner: inner }).root;
+            if (keepsStructure(sp.tiling)) break;
+            const next = C.moveCurrentNode(sp.tiling, n, DIR_OF[dir]);
+            sp.tiling = next.root;
+            if (next.result === C.MOVE_NONE) break;
+            r = next;
+            hopped = true;
+        }
+        // Creating the workspace relays everything out, and the skipped step would be flipped with the window in it.
+        if (hopped && r.result === C.MOVE_FURTHER) unmapWindow(w);
         if (r.result === C.MOVE_DONE) {
             syncRefs(sp, homeOf.get(ref));
             layoutOf(ref);
