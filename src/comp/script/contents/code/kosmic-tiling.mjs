@@ -18,8 +18,6 @@ const lastSeen = new Map();
 const overflowSince = new Map();
 const borderSaved = new Map();
 const MIN_FLOOR = { w: 200, h: 120 };
-const SOFT = "soft", HARD = "hard";
-let minTier = HARD;
 
 let cur = null, prev = null;
 let manual = false;
@@ -260,8 +258,8 @@ function minAlong(n, o) {
         for (const c of n.children) { const v = minAlong(c, o); sum += v; max = Math.max(max, v); }
         return d.orientation === o ? sum : max;
     }
-    // The floor keeps slots usable while there is room; without it a window's own minimum may go below.
-    let v = 0;
+    // Below the floor a slot is unusable even when the client says it would accept less.
+    let v = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
     if (!C.isPlaceholder(d)) {
         for (const ref of d.windows) {
             const w = winOf(ref);
@@ -270,8 +268,6 @@ function minAlong(n, o) {
             v = Math.max(v, o === C.VERTICAL ? Math.max(k ? k.w : 0, dm.width) : Math.max(k ? k.h : 0, dm.height));
         }
     }
-    const floor = o === C.VERTICAL ? MIN_FLOOR.w : MIN_FLOOR.h;
-    v = v === 0 || minTier === SOFT ? Math.max(v, floor) : v;
     if (!C.isPlaceholder(d) && d.stacked && o === C.HORIZONTAL) v += barH;
     // Same arithmetic as measure(): half an inner gap on a side with a neighbour, a whole one otherwise.
     const near = o === C.VERTICAL ? C.LEFT : C.UP;
@@ -298,13 +294,6 @@ function keepsStructure(root) {
 }
 
 function clampSizes(root) {
-    const was = minTier;
-    minTier = SOFT;
-    if (root && !keepsStructure(root)) minTier = HARD;
-    try { return clampAt(root); } finally { minTier = was; }
-}
-
-function clampAt(root) {
     let changed = false, infeasible = false;
     if (!root) return { changed, infeasible };
 

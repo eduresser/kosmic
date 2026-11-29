@@ -1,6 +1,6 @@
 // Up and down have no workspace to fall back on (horizontal strip). Settings (930x650, as measured) beside
 // three browsers (500x80). Up grows a window into the row above and keeps its width, and only at the top does
-// it spread across; every press shows; the 120px floor holds while there is room. A step the minimums cannot fit changes nothing (it used to come out sideways or be dropped).
+// it spread across; every press shows; nothing goes under the 120px floor. A step the minimums cannot fit changes nothing (it used to come out sideways or be dropped).
 // Minimums that cannot all be met: windows may overlap, but the work area is never left with a hole,
 // and no window ends up below its own minimum.
 import assert from 'node:assert';
@@ -81,17 +81,22 @@ for (const dir of ['up', 'down']) {
 for (const w of [b1, b2, b3]) w.minSize = { width: 500, height: 80 };
 tick();
 
+const tall = snap();
 press('up');
-console.log('3 up at the top:', snap());
-assert.ok(s._g.y === 35 && s._g.width > 1600, '3 at the top it spreads across instead: ' + snap());
-assert.ok([b1, b2, b3].every((w) => w._g.y > s._g.y + s._g.height), '3 with the browsers below it');
-assert.ok(all.every((w) => w._g.width >= w.minSize.width && w._g.height >= w.minSize.height), '3 nobody under its own minimum');
+assert.equal(snap(), tall, '3 at the top, spreading across would put three browsers under the 120px floor: nothing happens');
+assert.ok(all.every((w) => w._g.height >= 120), '3 nobody under the floor: ' + snap());
+
+wins.splice(wins.indexOf(b3), 1); ws.windowRemoved.emit(b3); all.pop(); all.pop(); all.push(s);
+tick();
+press('up');
+console.log('4 up at the top with two browsers:', snap());
+assert.ok(s._g.y === 35 && s._g.width > 1600, '4 with room for the floor, it spreads across: ' + snap());
+assert.ok([b1, b2].every((w) => w._g.y > s._g.y + s._g.height && w._g.height >= 120), '4 with the browsers below it, none under the floor');
 const top = snap();
 press('up');
-assert.equal(snap(), top, '3 up again changes nothing');
+assert.equal(snap(), top, '4 up again changes nothing');
 
 const ys = [];
-for (let i = 0; i < 3; i++) { const was = snap(); press('down'); assert.notEqual(snap(), was, '4 every down shows: ' + snap()); ys.push(s._g.y); }
-assert.ok(ys[0] < ys[1] && ys[1] < ys[2], '4 one row further each time: ' + ys);
-
+for (let i = 0; i < 2; i++) { const was = snap(); press('down'); assert.notEqual(snap(), was, '5 every down shows: ' + snap()); ys.push(s._g.y); }
+assert.ok(ys[0] < ys[1], '5 one row further each time: ' + ys);
 console.log('OK sim38');
