@@ -3,7 +3,7 @@
 #
 # Hand-written, unlike the rest of install.d/: these are not KOSMIC's bindings and nothing in
 # keybindings.json knows them. They are the ones KWin and ksmserver ship, named by the key
-# kglobalshortcutsrc stores them under. A file rather than a list inside install.sh because the
+# kglobalshortcutsrc stores them under. A file rather than a list inside kosmic-setup because the
 # NixOS module in nix/ writes the same defaults declaratively -- two copies of this would drift,
 # and the symptom of that is one chord that quietly does not arrive.
 #

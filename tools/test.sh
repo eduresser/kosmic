@@ -11,7 +11,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMP="$ROOT/src/comp"
 TILER="$COMP/script/contents/code/kosmic-tiling.mjs"
-KEYMAP="$ROOT/keybindings.json"
+KEYMAP="$ROOT/data/keybindings.json"
 STRICT="${KOSMIC_TEST_STRICT:-0}"
 
 failed=0

@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 
-const settings = JSON.parse(read("settings.json"));
+const settings = JSON.parse(read("data/settings.json"));
 const problems = [];
 const fail = (msg) => problems.push(msg);
 
