@@ -1313,8 +1313,8 @@ cat <<EOF
 KOSMIC is installed.
 
   Panel widget              $WIDGET_NOTE
-  Restart                   reboot for everything to take effect; at the least, log out and back in
-                            (the script registers its shortcuts a few seconds after KWin starts)
+  Log out and back in       some features start only with a new session; from here:
+                            busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout
   Shortcuts                 System Settings, Shortcuts, search "KOSMIC"
 
 EOF
@@ -1327,8 +1327,8 @@ if [ "$HAVE_STATED" != 1 ] || [ "$HAVE_CHORDHOLD" != 1 ] || [ "$HAVE_OUTLINE" !=
   [ "$HAVE_STATED" = 1 ]    || echo "  kosmic-stated      the applet's tiling switch stays disabled"
   echo
   if [ "$PACKAGED" = 1 ]; then
-    echo "The package ships all of them, built for one KWin series, so this KWin is not the one it was"
-    echo "built for. Install the package for this KWin, or run ./install.sh from the repository."
+    echo "They are built on this machine, and the build failed for this KWin. The reason is in"
+    echo "/var/log/kosmic-rebuild.log; sudo kosmic-rebuild --force builds them again."
     echo
   fi
 fi

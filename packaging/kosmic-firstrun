@@ -55,6 +55,6 @@ if [ "$(cat "$state/rc" 2>/dev/null)" != 0 ]; then
   exit 1
 fi
 answer="$(notify ${id:+--replace-id="$id"} --expire-time=0 --wait --action=logout='Log out now' 'KOSMIC is on' \
-  'Tiling already works. Log out and back in to load its keyboard shortcuts and the parts that start with the session.')"
+  'Tiling already works. Some features start only after you log out and back in.')"
 [ "$answer" = logout ] && exec busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout
 exit 0

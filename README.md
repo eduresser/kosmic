@@ -142,11 +142,11 @@ sudo apt update && sudo apt full-upgrade     # KDE Neon, Ubuntu, Debian (on Neon
 sudo pacman -Syu                             # Arch and derivatives
 ```
 
-Then install the package for your distribution, from a terminal or by opening it in Discover, and
-activate it for your user: Discover's **Launch** button, **Activate KOSMIC** in the application menu,
-or the notification that the next login shows. Tiling starts at once; log out and back in (the
-notification has a button for it) for the shortcuts and the parts that start with the session. In a
-terminal, activating is:
+Then install the package for your distribution. Installed from a terminal with `sudo`, it activates
+KOSMIC for the user who ran it. Installed from Discover, activate it with Discover's **Launch** button,
+**Activate KOSMIC** in the application menu, or the notification the next login shows; other users of
+the machine get that notification at their next login. Tiling starts at once, and some features only
+after logging out and back in (the notification has a button for it). Activating by hand is:
 
 ```sh
 kosmic-setup

@@ -12,13 +12,14 @@ SRC=/usr/share/kosmic/src
 STATE=/var/lib/kosmic
 BUILD=/var/cache/kosmic/build
 LOG=/var/log/kosmic-rebuild.log
-FORCE=0 WAIT=0 REMOVE=0
+FORCE=0 WAIT=0 REMOVE=0 QUIET_DONE=0
 for a in "$@"; do
   case "$a" in
     --force) FORCE=1 ;;
+    --install) QUIET_DONE=1 ;;
     --wait)  WAIT=1 ;;
     --remove) REMOVE=1 ;;
-    *) echo "usage: kosmic-rebuild [--force] [--wait] [--remove]" >&2; exit 2 ;;
+    *) echo "usage: kosmic-rebuild [--force] [--wait] [--remove] [--install]" >&2; exit 2 ;;
   esac
 done
 
@@ -123,6 +124,6 @@ command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload >/dev/null 2>&1 
 if [ -n "$failed" ]; then
   warn "not built:$failed -- see $LOG"
 else
-  say "done; log out and back in so KWin loads the new plugins"
+  [ "$QUIET_DONE" = 1 ] || say "done; log out and back in so KWin loads the new plugins"
 fi
 exit 0
