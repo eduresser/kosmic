@@ -40,7 +40,7 @@ Plasma 6 on Wayland, with a systemd user session, **KWin 6.5 or later**: `kosmic
 `OutlinedBorderItem`, which first appears in KWin 6.5.0. The package refuses to install on an older
 KWin, which is what Debian 13 and every Plasma 5 distribution (Debian 12, Ubuntu 24.04) ship.
 
-The packages are tested on every pull request and weekly, each in a bare container at the Plasma its
+The packages are tested at every release, each in a bare container at the Plasma its
 release ships: KDE Neon, Ubuntu 26.04, Fedora, openSUSE Tumbleweed and Arch. The NixOS module is
 built against nixpkgs' pinned and unstable channels. A distribution not listed is expected to work
 if its package manager takes one of the three formats and it ships a KWin of 6.5 or later.
@@ -305,9 +305,9 @@ To try a change, build the package and install it.
 `tools/ci/package-install-test.sh <distro>` installs one on a bare container of that distribution
 (podman or docker), compiles there, runs `kosmic-setup` and `--uninstall` as a user, simulates a KWin
 update through the package manager and removes the package. The `packages` workflow runs it for KDE
-Neon, Ubuntu 26.04, Fedora, openSUSE Tumbleweed and Arch on every pull request and weekly, so a KWin
-update on a rolling release that breaks the build shows there first, and attaches the packages to
-each `v*` release.
+Neon, Ubuntu 26.04, Fedora, openSUSE Tumbleweed and Arch when a `v*` release is published, and
+attaches the packages to it only if every distribution passed. It also runs by hand from the Actions
+tab (`gh workflow run packages.yml`), which is the way to check a KWin update on a rolling release.
 
 ## Licence
 
