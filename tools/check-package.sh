@@ -67,7 +67,8 @@ case "${1:-}" in
       && ok "command shortcuts written" || bad "no command shortcut written"
     grep -q '^Exec=/usr/bin/kosmic-open' "$HOME/.local/share/applications/kosmic-browser.desktop" \
       && ok "shortcuts point at the packaged kosmic-open" || bad "shortcut Exec is not /usr/bin/kosmic-open"
-    grep -qx 'Hidden=true' "$HOME/.local/share/applications/kosmic-activate.desktop" 2>/dev/null \
+    grep -qx 'NoDisplay=true' "$HOME/.local/share/applications/kosmic-activate.desktop" 2>/dev/null \
+      && grep -q '^Exec=kosmic-firstrun' "$HOME/.local/share/applications/kosmic-activate.desktop" \
       && ok "Activate KOSMIC hidden from the menu once active" || bad "Activate KOSMIC still in the menu"
     timeout 10 kosmic-firstrun && [ -e "$HOME/.local/state/kosmic/firstrun-asked" ] \
       && ok "kosmic-firstrun stays quiet for a user who already has KOSMIC" || bad "kosmic-firstrun asked or hung"
