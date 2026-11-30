@@ -6,3 +6,4 @@ Exec=kosmic-firstrun --now
 Icon=kosmic-tiling-symbolic
 Categories=Settings;DesktopSettings;
 OnlyShowIn=KDE;
+StartupNotify=false

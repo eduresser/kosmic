@@ -143,9 +143,10 @@ sudo pacman -Syu                             # Arch and derivatives
 ```
 
 Then install the package for your distribution, from a terminal or by opening it in Discover, and
-restart. At the next login a notification offers to activate KOSMIC for your user; after that, log out
-and back in once more (the notification has a button for it). The same is in the application menu as
-**Activate KOSMIC**, and in a terminal it is:
+activate it for your user: Discover's **Launch** button, **Activate KOSMIC** in the application menu,
+or the notification that the next login shows. Tiling starts at once; log out and back in (the
+notification has a button for it) for the shortcuts and the parts that start with the session. In a
+terminal, activating is:
 
 ```sh
 kosmic-setup

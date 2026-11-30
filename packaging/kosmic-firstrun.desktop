@@ -6,3 +6,4 @@ Icon=kosmic-tiling-symbolic
 OnlyShowIn=KDE;
 NoDisplay=true
 X-KDE-autostart-phase=2
+StartupNotify=false

@@ -7,7 +7,7 @@ log="$state/setup.log"
 mkdir -p "$state"
 
 notify() {
-  notify-send --app-name=KOSMIC --icon=kosmic-tiling-symbolic --expire-time=0 "$@"
+  notify-send --app-name=KOSMIC --icon=kosmic-tiling-symbolic "$@"
 }
 
 if [ "${1:-}" != --now ]; then
@@ -16,16 +16,22 @@ if [ "${1:-}" != --now ]; then
     : > "$asked"; exit 0
   fi
   # No notification server yet means no answer either: ask again at the next login.
-  answer="$(notify --wait --action=setup='Activate' 'KOSMIC is installed' \
+  answer="$(notify --expire-time=0 --wait --action=setup='Activate' 'KOSMIC is installed' \
     'Activate COSMIC-style tiling for your user. You can also do it later from the application menu: Activate KOSMIC.')" || exit 0
   : > "$asked"
   [ "$answer" = setup ] || exit 0
 fi
 
+# A second click while the first setup runs would write the same files at the same time.
+exec 9> "$state/lock"
+flock -n 9 || exit 0
+
+id="$(notify --print-id --expire-time=0 'Activating KOSMIC…' 'Setting up tiling, shortcuts and the panel widget.')"
 if ! kosmic-setup > "$log" 2>&1; then
-  notify --urgency=critical 'KOSMIC could not be activated' "The details are in $log"
+  notify ${id:+--replace-id="$id"} --urgency=critical 'KOSMIC could not be activated' "The details are in $log"
   exit 1
 fi
-answer="$(notify --wait --action=logout='Log out now' 'KOSMIC is ready' 'Log out and back in to start it.')"
+answer="$(notify ${id:+--replace-id="$id"} --expire-time=0 --wait --action=logout='Log out now' 'KOSMIC is on' \
+  'Tiling already works. Log out and back in to load its keyboard shortcuts and the parts that start with the session.')"
 [ "$answer" = logout ] && exec busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout
 exit 0
