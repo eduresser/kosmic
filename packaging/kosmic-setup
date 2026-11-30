@@ -579,6 +579,7 @@ if [ "$ACTION" = uninstall ]; then
   # Deleted rather than restored, so the component's registered default applies again.
   apply_silenced delete || true
   unassign_native
+  rm -f "$APP_DIR/kosmic-activate.desktop"
 
   # Only entries still holding what the setup wrote; anything else is the user's choice.
   for spec in "${CONFLICTING[@]}"; do
@@ -751,6 +752,11 @@ if [ "$HAVE_STATED" = 1 ]; then
 fi
 
 reconfigure_kwin || true
+
+# A same-named entry under the user's applications dir overrides the package's one; Hidden takes it out.
+mkdir -p "$APP_DIR"
+printf '[Desktop Entry]\nType=Application\nName=Activate KOSMIC\nHidden=true\n' > "$APP_DIR/kosmic-activate.desktop"
+command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
 
 WIDGET_NOTE='right-click the panel, Add Widgets, "KOSMIC Tiling"'
 if add_widget; then WIDGET_NOTE="on the panel"; fi
