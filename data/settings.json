@@ -52,9 +52,9 @@
       "path": "src/outline",
       "kcfg": false,
       "entries": {
-        "Thickness": { "type": "Int",    "default": 3 },
+        "Thickness": { "type": "Int",    "default": 2 },
         "Radius":    { "type": "Int",    "default": -1 },
-        "FallbackRadius": { "type": "Int", "default": 4 },
+        "FallbackRadius": { "type": "Int", "default": 6 },
         "Opacity":   { "type": "Int",    "default": 100 },
         "Color":     { "type": "String", "default": "" },
         "Debug":     { "type": "Bool",   "default": false }
