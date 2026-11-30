@@ -10,7 +10,7 @@ bad() { printf '   FAIL: %s\n' "$*"; failed=1; }
 
 case "${1:-}" in
   root)
-    for f in /usr/bin/kosmic-setup /usr/bin/kosmic-open /usr/share/kosmic/install.sh \
+    for f in /usr/bin/kosmic-setup /usr/bin/kosmic-open \
              /usr/bin/kosmic-firstrun /etc/xdg/autostart/kosmic-firstrun.desktop \
              /usr/share/applications/kosmic-activate.desktop \
              /usr/share/kwin/scripts/kosmic-tiling/metadata.json \

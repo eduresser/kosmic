@@ -1,9 +1,7 @@
 # KWin's plugin API has no binary compatibility (effect/effect.h:967): the plugins must be rebuilt on
 # every KWin update and need its development headers, hence one option per component.
 #
-#   cmake -B build -DCMAKE_INSTALL_PREFIX=$HOME/.local
-#   cmake --build build
-#   cmake --install build
+# Packages build it through tools/package.sh, and kosmic-rebuild compiles the plugins on the machine.
 cmake_minimum_required(VERSION 3.20)
 
 file(STRINGS VERSION KOSMIC_VERSION LIMIT_COUNT 1)
@@ -12,7 +10,7 @@ project(kosmic VERSION ${KOSMIC_VERSION} LANGUAGES CXX)
 include(GNUInstallDirs)
 
 option(INSTALL_PACKAGES "Install the KWin script, the two effects, the applet and its icons" ON)
-option(INSTALL_SETUP "Install kosmic-setup, the per-user half of install.sh, for a distribution package" OFF)
+option(INSTALL_SETUP "Install kosmic-setup, the per-user half a package cannot write" OFF)
 option(INSTALL_SOURCES "Install the sources of the compiled components and kosmic-rebuild, which builds them against the KWin on the machine" OFF)
 option(BUILD_STATED    "Build kosmic-stated, the session service behind the applet's switch" ON)
 option(BUILD_CHORDHOLD "Build the chordhold KWin plugin (needs KWin development headers)" ON)
@@ -34,9 +32,8 @@ if(INSTALL_PACKAGES)
         DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 endif()
 
-# A package cannot write to $HOME: kosmic-setup runs install.sh --packaged for the per-user half.
+# A package cannot write to $HOME: kosmic-setup does the per-user half.
 if(INSTALL_SETUP)
-    install(PROGRAMS install.sh DESTINATION "${CMAKE_INSTALL_DATADIR}/kosmic")
     install(DIRECTORY install.d DESTINATION "${CMAKE_INSTALL_DATADIR}/kosmic"
             PATTERN "kosmic-open" EXCLUDE)
     install(PROGRAMS install.d/kosmic-open packaging/kosmic-setup packaging/kosmic-firstrun
