@@ -152,6 +152,7 @@ keycode() {
     Print) code=$((code + 0x1000009)) ;; Space) code=$((code + 0x20)) ;;
     PgUp) code=$((code + 0x1000016)) ;; PgDown) code=$((code + 0x1000017)) ;;
     Screensaver) code=$((code + 0x10000BA)) ;;
+    Meta) code=$((code + 0x1000022)) ;; Menu) code=$((code + 0x1000055)) ;; Search) code=$((code + 0x1000092)) ;;
     Backspace) code=$((code + 0x1000003)) ;; Return) code=$((code + 0x1000004)) ;;
     Enter) code=$((code + 0x1000005)) ;; Ins) code=$((code + 0x1000006)) ;;
     Del) code=$((code + 0x1000007)) ;; Home) code=$((code + 0x1000010)) ;; End) code=$((code + 0x1000011)) ;;
@@ -176,6 +177,7 @@ keystring() {
     $((0x1000000))) out+=Esc ;; $((0x1000001))) out+=Tab ;; $((0x1000009))) out+=Print ;;
     $((0x1000016))) out+=PgUp ;; $((0x1000017))) out+=PgDown ;; 32) out+=Space ;;
     $((0x10000BA))) out+=Screensaver ;;
+    $((0x1000022))) out+=Meta ;; $((0x1000055))) out+=Menu ;; $((0x1000092))) out+=Search ;;
     $((0x1000003))) out+=Backspace ;; $((0x1000004))) out+=Return ;; $((0x1000005))) out+=Enter ;;
     $((0x1000006))) out+=Ins ;; $((0x1000007))) out+=Del ;; $((0x1000010))) out+=Home ;;
     $((0x1000011))) out+=End ;;
@@ -233,7 +235,7 @@ foreign_holders() {
   while IFS='|' read -r comp action friendly active dflt compname; do
     [ -n "$action" ] || continue
     case "$action" in Kosmic*) continue ;; esac
-    printf '%s|%s|%s|%s|%s\n' "$comp" "$action" "$friendly" "$dflt" "$compname"
+    printf '%s|%s|%s|%s|%s|%s\n' "$comp" "$action" "$friendly" "$active" "$dflt" "$compname"
   done < <(parse_infos "$out")
 }
 
@@ -258,9 +260,21 @@ rc_delete() {
   esac 2>/dev/null || true
 }
 
-# Logs what was unbound so the uninstall restores exactly that.
+# without_chord KEYS CHORD: the tab-separated KEYS minus CHORD, compared as key codes.
+without_chord() {
+  local k code keep=""
+  code="$(keycode "$2")" || { printf '%s' "$1"; return; }
+  while IFS= read -r k; do
+    [ -n "$k" ] && [ "$k" != none ] || continue
+    [ "$(keycode "$k" 2>/dev/null)" = "$code" ] || keep+="${keep:+$'\t'}$k"
+  done < <(printf '%s\n' "$1" | tr '\t' '\n')
+  printf '%s' "$keep"
+}
+
+# Only the claimed chord leaves the other action, which keeps its other keys (KRunner keeps
+# Alt+Space when Meta+/ is taken). Logged with the chord, so the uninstall gives exactly that back.
 unbind_foreign() {
-  local chord comp action friendly dflt compname current n=0
+  local chord comp action friendly active dflt compname current keys keep n=0
   command -v busctl >/dev/null 2>&1 || return 0
   busctl --user status org.kde.kglobalaccel >/dev/null 2>&1 || {
     warn "kglobalaccel is not running -- other applications' shortcuts were not checked"; return 0; }
@@ -268,27 +282,31 @@ unbind_foreign() {
   local ASSIGNED=""
   [ ! -f "$ASSIGN" ] || ASSIGNED="$(grep -vE '^\s*(#|$)' "$ASSIGN")"
   while IFS= read -r chord; do
-    while IFS='|' read -r comp action friendly dflt compname; do
+    while IFS='|' read -r comp action friendly active dflt compname; do
       [ -n "$action" ] || continue
       # Never unbind the action this chord is being given to (e.g. Close Window on Alt+F4).
       if grep -Fxq "$comp|$action|$chord" <<<"$ASSIGNED"; then continue; fi
+      # A key kglobalaccel could not name cannot be written back; such an action is left alone.
+      case "$active" in *'?'*) warn "left \"$friendly\" ($comp) on $chord -- one of its keys has no name"; continue ;; esac
+      current="$(rc_read "$comp" "$action")"
       case "$comp" in
-        *.desktop)
-          rc_write "$comp" "$action" none ;;
+        *.desktop) keys="${current:-$active}" ;;
+        *)         keys="${current:+${current%%,*}}"; keys="${keys:-$active}" ;;
+      esac
+      keep="$(without_chord "$keys" "$chord")"
+      case "$comp" in
+        *.desktop) rc_write "$comp" "$action" "${keep:-none}" ;;
         *)
-          current="$(rc_read "$comp" "$action")"
           if [ -n "$current" ]; then
-            rc_write "$comp" "$action" "none,${current#*,}"
+            rc_write "$comp" "$action" "${keep:-none},${current#*,}"
           else
-            # No default means the chord was somebody's own choice; `none` is then the whole entry.
-            rc_write "$comp" "$action" "none,${dflt:-none},$friendly"
+            rc_write "$comp" "$action" "${keep:-none},${dflt:-none},$friendly"
           fi ;;
       esac
       # The running daemon would write its copy back over the file on exit, so it is told too.
-      busctl --user call org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel \
-        setForeignShortcut "asai" 4 "$comp" "$action" "$compname" "$friendly" 0 >/dev/null 2>&1 || true
-      printf '%s|%s\n' "$comp" "$action" >> "$UNBOUND_LOG"
-      say "unbound \"$friendly\" ($comp) -- it held $chord"
+      live_set "$comp" "$action" "$keep"
+      printf '%s|%s|%s\n' "$comp" "$action" "$chord" >> "$UNBOUND_LOG"
+      say "took $chord from \"$friendly\" ($comp)${keep:+, which keeps $(printf '%s' "$keep" | tr '\t' ' ')}"
       n=$((n + 1))
     done < <(foreign_holders "$chord")
   done < <(grep -vE '^\s*(#|$)' "$CLAIMED")
@@ -596,12 +614,25 @@ if [ "$ACTION" = uninstall ]; then
   done
 
   if [ -f "$UNBOUND_LOG" ]; then
-    while IFS='|' read -r component key; do
+    while IFS='|' read -r component key chord; do
       current="$(rc_read "$component" "$key")"
-      if [ -n "$current" ] && [ "${current%%,*}" = none ]; then
-        rc_delete "$component" "$key"
-        live_restore "$component" "$key"
+      [ -n "$current" ] || continue
+      if [ -z "$chord" ]; then
+        # Logged by an earlier version, which emptied the whole action.
+        if [ "${current%%,*}" = none ]; then
+          rc_delete "$component" "$key"
+          live_restore "$component" "$key"
+        fi
+        continue
       fi
+      case "$component" in
+        *.desktop) keys="$current"; rest="" ;;
+        *)         keys="${current%%,*}"; rest=",${current#*,}" ;;
+      esac
+      keys="$(without_chord "$keys" "$chord")"
+      keys="${keys:+$keys$'\t'}$chord"
+      rc_write "$component" "$key" "$keys$rest"
+      live_set "$component" "$key" "$keys"
     done < "$UNBOUND_LOG"
     rm -f "$UNBOUND_LOG"
   fi
@@ -739,6 +770,20 @@ done
 if [ "$unbound" -gt 0 ]; then
   say "unbound $unbound KDE shortcut(s) whose chords KOSMIC takes"
 fi
+# Earlier versions emptied every action holding a claimed chord and logged no chord. Those
+# get their registered keys back here; unbind_foreign then takes only the chord.
+if [ -f "$UNBOUND_LOG" ] && grep -qvE '^[^|]*\|[^|]*\|.' "$UNBOUND_LOG"; then
+  while IFS='|' read -r component key chord; do
+    [ -z "$chord" ] || continue
+    current="$(rc_read "$component" "$key")"
+    if [ -n "$current" ] && [ "${current%%,*}" = none ]; then
+      rc_delete "$component" "$key"
+      live_restore "$component" "$key"
+    fi
+  done < "$UNBOUND_LOG"
+  grep -E '^[^|]*\|[^|]*\|.' "$UNBOUND_LOG" > "$UNBOUND_LOG.new" || true
+  mv "$UNBOUND_LOG.new" "$UNBOUND_LOG"
+fi
 unbind_foreign
 reset_dead_own
 assign_native
@@ -753,9 +798,12 @@ fi
 
 reconfigure_kwin || true
 
-# A same-named entry under the user's applications dir overrides the package's one; Hidden takes it out.
+# A same-named entry under the user's applications dir overrides the package's one. KService
+# ignores a Hidden=true stub, so the override is a full copy with NoDisplay.
 mkdir -p "$APP_DIR"
-printf '[Desktop Entry]\nType=Application\nName=Activate KOSMIC\nHidden=true\n' > "$APP_DIR/kosmic-activate.desktop"
+{ grep -v '^NoDisplay=' "$BIN/../share/applications/kosmic-activate.desktop" 2>/dev/null \
+    || printf '[Desktop Entry]\nType=Application\nName=Activate KOSMIC\nExec=kosmic-firstrun --now\n'
+  echo NoDisplay=true; } > "$APP_DIR/kosmic-activate.desktop"
 command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
 
 WIDGET_NOTE='right-click the panel, Add Widgets, "KOSMIC Tiling"'

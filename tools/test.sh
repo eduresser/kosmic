@@ -79,6 +79,13 @@ sh -n "$ROOT/install.d/kosmic-open" && ok "kosmic-open" || bad "kosmic-open does
   done < <(grep -hvE '^\s*(#|$)' "$ROOT/install.d/claimed.txt")
   exit "$miss"
 ) && ok "every claimed chord has a key code" || bad "kosmic-setup cannot encode a claimed chord"
+(
+  eval "$(sed -n '/^keycode() {/,/^}/p;/^keystring() {/,/^}/p;/^without_chord() {/,/^}/p' "$ROOT/packaging/kosmic-setup")"
+  [ "$(without_chord $'Meta\tSearch\tAlt+Space\tAlt+F2\tMeta+/' 'Meta+/')" = $'Meta\tSearch\tAlt+Space\tAlt+F2' ] \
+    && [ "$(without_chord 'Meta+/' 'Meta+/')" = "" ] \
+    && [ "$(without_chord 'none' 'Meta+/')" = "" ] \
+    && [ "$(keystring "$(keycode Search)")" = Search ] && [ "$(keystring "$(keycode Meta)")" = Meta ]
+) && ok "taking a chord leaves the action's other keys" || bad "without_chord drops more than the chord"
 
 say "sims"
 n=0
