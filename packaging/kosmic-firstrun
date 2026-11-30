@@ -26,8 +26,31 @@ fi
 exec 9> "$state/lock"
 flock -n 9 || exit 0
 
-id="$(notify --print-id --expire-time=0 'Activating KOSMIC…' 'Setting up tiling, shortcuts and the panel widget.')"
-if ! kosmic-setup > "$log" 2>&1; then
+# kosmic-setup takes half a minute: each phase it reports replaces the notification's text.
+progress() {
+  last=""
+  while IFS= read -r line; do
+    case "$line" in
+      __rc=*) echo "${line#__rc=}" > "$state/rc"; continue ;;
+    esac
+    printf '%s\n' "$line" >> "$log"
+    case "$line" in
+      *unbound*|*"chords to"*) step='Freeing the shortcuts KOSMIC uses' ;;
+      *"command shortcut"*) step='Adding the launcher shortcuts' ;;
+      *kosmic-stated*) step='Starting the tiling service' ;;
+      *widget*) step='Adding the panel widget' ;;
+      *) continue ;;
+    esac
+    [ "$step" = "$last" ] && continue
+    last="$step"
+    [ -n "$id" ] && notify --replace-id="$id" --expire-time=0 'Activating KOSMIC…' "$step…"
+  done
+}
+
+id="$(notify --print-id --expire-time=0 'Activating KOSMIC…' 'Setting up tiling…')"
+: > "$log"; rm -f "$state/rc"
+{ kosmic-setup 2>&1; echo "__rc=$?"; } | progress
+if [ "$(cat "$state/rc" 2>/dev/null)" != 0 ]; then
   notify ${id:+--replace-id="$id"} --urgency=critical 'KOSMIC could not be activated' "The details are in $log"
   exit 1
 fi
