@@ -111,7 +111,8 @@ Installed from a terminal with `sudo`, it activates KOSMIC for the user who ran 
 Discover, activate it with Discover's **Launch** button, **Activate KOSMIC** in the application menu,
 or the notification the next login shows; other users of the machine get that notification at their
 next login. Tiling starts at once, and some features only after logging out and back in (the
-notification has a button for it). Activating by hand is `kosmic-setup`.
+notification has a button for it). Activating by hand is `kosmic-setup`. **Activate KOSMIC** leaves
+the user's menu once KOSMIC is on, and comes back after `kosmic-setup --uninstall`.
 
 A package cannot write into anybody's home, so `kosmic-setup` does that part: it enables the
 components in `kwinrc`, rebinds the KDE shortcuts that collide, writes the launcher shortcuts, starts
