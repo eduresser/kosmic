@@ -46,9 +46,9 @@ PlasmoidItem {
     // Apart from hintOn: only this says whether the plugin is up; reloading one that was off would switch it on.
     property bool outlineOn: false
     // settings.json: kosmic-outline.Thickness; tools/parity.mjs keeps it equal.
-    property int hintThickness: 3
+    property int hintThickness: 2
     // settings.json: kosmic-outline.FallbackRadius, for windows that draw their own frame.
-    property int hintRadius: 4
+    property int hintRadius: 6
     // "" means the scheme's accent (cosmic-comp: theme.accent_color(), src/theme.rs:15); the plugin watches kdeglobals.
     property string hintColor: ""
     property int gapInner: 8
@@ -277,12 +277,12 @@ PlasmoidItem {
             if (got.Thickness !== undefined) {
                 const n = parseInt(got.Thickness.trim(), 10)
                 // The plugin's default, not 0: an unset key reads empty and a 0px line looks like the hint being off.
-                root.hintThickness = isNaN(n) || n < 1 ? 3 : n
+                root.hintThickness = isNaN(n) || n < 1 ? 2 : n
             }
             if (got.FallbackRadius !== undefined) {
                 const r = parseInt(got.FallbackRadius.trim(), 10)
                 // 0 is a real answer (a square line); only a non-number falls back.
-                root.hintRadius = isNaN(r) || r < 0 ? 4 : r
+                root.hintRadius = isNaN(r) || r < 0 ? 6 : r
             }
             if (got.Color !== undefined) root.hintColor = got.Color.trim()
         })
