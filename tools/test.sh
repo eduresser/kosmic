@@ -11,7 +11,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMP="$ROOT/src/comp"
 TILER="$COMP/script/contents/code/kosmic-tiling.mjs"
-KEYMAP="$ROOT/keybindings.json"
+KEYMAP="$ROOT/data/keybindings.json"
 STRICT="${KOSMIC_TEST_STRICT:-0}"
 
 failed=0
@@ -67,43 +67,18 @@ say "settings parity"
 
 # A chord `keycode` cannot encode is skipped at install time with only a warning.
 say "shell scripts"
-for f in "$ROOT/install.sh"; do
+for f in "$ROOT/packaging/kosmic-setup"; do
   bash -n "$f" && ok "$(basename "$f")" || bad "$(basename "$f") does not parse"
 done
 sh -n "$ROOT/install.d/kosmic-open" && ok "kosmic-open" || bad "kosmic-open does not parse"
 (
-  eval "$(sed -n '/^keycode() {/,/^}/p' "$ROOT/install.sh")"
+  eval "$(sed -n '/^keycode() {/,/^}/p' "$ROOT/packaging/kosmic-setup")"
   miss=0
   while IFS= read -r chord; do
     keycode "$chord" >/dev/null || { echo "   no key code for: $chord" >&2; miss=$((miss + 1)); }
   done < <(grep -hvE '^\s*(#|$)' "$ROOT/install.d/claimed.txt")
   exit "$miss"
-) && ok "every claimed chord has a key code" || bad "install.sh cannot encode a claimed chord"
-(
-  eval "$(sed -n '/^kwin_header_version() {/,/^}/p' "$ROOT/install.sh")"
-  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-  mkdir -p "$tmp/kwin"
-  printf '#define KWIN_VERSION_STRING "6.8.1"\n#define KWIN_PLUGIN_VERSION_STRING "6.8.1"\n' \
-    > "$tmp/kwin/config-kwin.h"
-  PREFIX="$tmp/none" KOSMIC_KWIN_INCLUDE="$tmp"
-  [ "$(kwin_header_version)" = 6.8.1 ]
-) && ok "the KWin headers' plugin version is read" || bad "install.sh misreads config-kwin.h"
-(
-  eval "$(sed -n '/^write_rebuild_units() {/,/^}/p' "$ROOT/install.sh")"
-  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-  mkdir -p "$tmp/bin"; printf '#!/bin/sh\n' > "$tmp/bin/kwin_wayland"; chmod +x "$tmp/bin/kwin_wayland"
-  SRC="/opt/a dir/kosmic" PATH="$tmp/bin:$PATH"
-  write_rebuild_units "$tmp/units" || exit 1
-  grep -qxF "ExecStart=/usr/bin/env bash \"$SRC/install.sh\" --rebuild" "$tmp/units/kosmic-rebuild.service" \
-    && grep -qxF "PathChanged=$(readlink -f "$tmp/bin/kwin_wayland")" "$tmp/units/kosmic-rebuild.path" \
-    && grep -qxF "Unit=kosmic-rebuild.service" "$tmp/units/kosmic-rebuild.path" || exit 1
-  if command -v systemd-analyze >/dev/null 2>&1; then
-    complaints="$(systemd-analyze --user verify "$tmp/units/kosmic-rebuild.path" "$tmp/units/kosmic-rebuild.service" \
-      2>&1 | grep -F "$tmp/units/" | grep -v 'is not executable')"
-    if [ -n "$complaints" ]; then printf '%s\n' "$complaints" >&2; exit 1; fi
-  fi
-  exit 0
-) && ok "the rebuild units run --rebuild when kwin_wayland changes" || bad "install.sh writes broken rebuild units"
+) && ok "every claimed chord has a key code" || bad "kosmic-setup cannot encode a claimed chord"
 
 say "sims"
 n=0

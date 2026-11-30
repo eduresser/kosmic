@@ -1,4 +1,4 @@
-# NixOS rebuilds overwrite kwinrc/kglobalshortcutsrc, so install.sh's "enabling" half is declared
+# NixOS rebuilds overwrite kwinrc/kglobalshortcutsrc, so kosmic-setup's "enabling" half is declared
 # here from the same install.d/ files; the per-user shortcuts are left to plasma-manager.
 { self }:
 
@@ -10,7 +10,7 @@ let
 
   schema = lib.mapAttrs'
     (_: c: lib.nameValuePair c.group (lib.mapAttrs (_: e: e.type) c.entries))
-    (lib.importJSON "${self}/settings.json").components;
+    (lib.importJSON "${self}/data/settings.json").components;
 
   typeCheck = { Bool = lib.isBool; Int = lib.isInt; String = lib.isString; };
 
@@ -187,12 +187,12 @@ in
     keybindingsFile = lib.mkOption {
       type = lib.types.path;
       readOnly = true;
-      default = "${self}/keybindings.json";
-      defaultText = lib.literalExpression "\${kosmic}/keybindings.json";
+      default = "${self}/data/keybindings.json";
+      defaultText = lib.literalExpression "\${kosmic}/data/keybindings.json";
       description = ''
         KOSMIC's keymap: every chord it owns, the mode each one belongs to, and the COSMIC action
         it comes from. Read-only, and here for a configuration that writes kglobalshortcutsrc
-        itself -- plasma-manager, typically -- which is the half of `install.sh` this module does
+        itself -- plasma-manager, typically -- which is the half of `kosmic-setup` this module does
         not do. Generating those entries from this file is what keeps them from drifting from the
         shortcuts the script registers.
       '';

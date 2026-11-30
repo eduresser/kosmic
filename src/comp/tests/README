@@ -8,9 +8,9 @@
 #   tools/test.sh
 #
 # One test, from the repository root:
-#   node src/comp/tests/drag-live-preview-matches-drop.test.mjs src/comp/script/contents/code/kosmic-tiling.mjs keybindings.json
+#   node src/comp/tests/drag-live-preview-matches-drop.test.mjs src/comp/script/contents/code/kosmic-tiling.mjs data/keybindings.json
 #
-# The first argument is the tiler; tests that check the keymap take keybindings.json as the second.
+# The first argument is the tiler; tests that check the keymap take data/keybindings.json as the second.
 # harness/ holds the shared fake KWin (createWorld, generic windows described by their size
 # constraints, hole/overlap/write/audit oracles) and the core-tree helpers; it resolves core.mjs as
 # a sibling of the tiler, so pass the file in its own directory.

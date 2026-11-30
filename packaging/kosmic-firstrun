@@ -1,0 +1,60 @@
+#!/bin/sh
+#   kosmic-firstrun        at login: offer kosmic-setup once, unless this user already has KOSMIC
+#   kosmic-firstrun --now  from the application menu: set up now, then offer to log out
+state="${XDG_STATE_HOME:-$HOME/.local/state}/kosmic"
+asked="$state/firstrun-asked"
+log="$state/setup.log"
+mkdir -p "$state"
+
+notify() {
+  notify-send --app-name=KOSMIC --icon=kosmic-tiling-symbolic "$@"
+}
+
+if [ "${1:-}" != --now ]; then
+  [ -e "$asked" ] && exit 0
+  if [ "$(kreadconfig6 --file kwinrc --group Plugins --key kosmic-tilingEnabled)" = true ]; then
+    : > "$asked"; exit 0
+  fi
+  # No notification server yet means no answer either: ask again at the next login.
+  answer="$(notify --expire-time=0 --wait --action=setup='Activate' 'KOSMIC is installed' \
+    'Activate COSMIC-style tiling for your user. You can also do it later from the application menu: Activate KOSMIC.')" || exit 0
+  : > "$asked"
+  [ "$answer" = setup ] || exit 0
+fi
+
+# A second click while the first setup runs would write the same files at the same time.
+exec 9> "$state/lock"
+flock -n 9 || exit 0
+
+# kosmic-setup takes half a minute: each phase it reports replaces the notification's text.
+progress() {
+  last=""
+  while IFS= read -r line; do
+    case "$line" in
+      __rc=*) echo "${line#__rc=}" > "$state/rc"; continue ;;
+    esac
+    printf '%s\n' "$line" >> "$log"
+    case "$line" in
+      *unbound*|*"chords to"*) step='Freeing the shortcuts KOSMIC uses' ;;
+      *"command shortcut"*) step='Adding the launcher shortcuts' ;;
+      *kosmic-stated*) step='Starting the tiling service' ;;
+      *widget*) step='Adding the panel widget' ;;
+      *) continue ;;
+    esac
+    [ "$step" = "$last" ] && continue
+    last="$step"
+    [ -n "$id" ] && notify --replace-id="$id" --expire-time=0 'Activating KOSMIC…' "$step…"
+  done
+}
+
+id="$(notify --print-id --expire-time=0 'Activating KOSMIC…' 'Setting up tiling…')"
+: > "$log"; rm -f "$state/rc"
+{ kosmic-setup 2>&1; echo "__rc=$?"; } | progress
+if [ "$(cat "$state/rc" 2>/dev/null)" != 0 ]; then
+  notify ${id:+--replace-id="$id"} --urgency=critical 'KOSMIC could not be activated' "The details are in $log"
+  exit 1
+fi
+answer="$(notify ${id:+--replace-id="$id"} --expire-time=0 --wait --action=logout='Log out now' 'KOSMIC is on' \
+  'Tiling already works. Some features start only after you log out and back in.')"
+[ "$answer" = logout ] && exec busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout
+exit 0

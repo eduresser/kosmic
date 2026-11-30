@@ -10,7 +10,7 @@ const ron = fs.readFileSync(path.join(here, 'fixtures', 'keybindings.ron'), 'utf
 
 // Passed in because the keymap sits at the repo root, which only a full checkout guarantees.
 const keymapPath = process.argv[3]
-    || path.resolve(path.dirname(process.argv[2]), '..', '..', '..', '..', '..', 'keybindings.json');
+    || path.resolve(path.dirname(process.argv[2]), '..', '..', '..', '..', '..', 'data', 'keybindings.json');
 const keymap = JSON.parse(fs.readFileSync(keymapPath, 'utf8'));
 const { bindings, additions } = keymap;
 const divergences = keymap.divergences || [];
@@ -194,7 +194,7 @@ for (const a of ['Workspace(1)', 'Workspace(9)', 'MoveToWorkspace(1)']) {
     assert.ok(theirs.has(a), `${a} names an existing workspace, so KWin can answer it`);
 }
 
-// KDE ships these actions unbound or on other keys (Meta+1 is the task manager), so install.sh reassigns them.
+// KDE ships these actions unbound or on other keys (Meta+1 is the task manager), so kosmic-setup reassigns them.
 for (const e of bindings.filter((b) => b.owner === KDE)) {
     assert.ok(e.native && e.native.component && e.native.action,
         `${e.chord} (${e.action}) is left to KDE but names no native action`);

@@ -1,0 +1,53 @@
+name: kosmic
+arch: all
+platform: linux
+version: ${VERSION}
+release: 1
+section: kde
+priority: optional
+maintainer: Eduardo Ramon Resser <eduresser@gmail.com>
+description: |
+  COSMIC-style tiling for KDE Plasma 6.
+  The KWin script, the two effects, the panel applet and kosmic-setup, which enables them for a
+  user, plus the sources of the compiled components (chordhold, outline, swipe and the session
+  service behind the applet's switch). KWin loads a plugin only if it was built for exactly its own
+  version, so kosmic-rebuild compiles them on this machine when the package is installed and again
+  whenever KWin is updated.
+homepage: https://github.com/eduresser/kosmic
+license: GPL-3.0-only
+
+depends:
+@DEPENDS@
+
+recommends:
+@RECOMMENDS@
+
+scripts:
+  postinstall: packaging/scripts/postinstall.sh
+  preremove: packaging/scripts/preremove.sh
+
+deb:
+  triggers:
+    interest_noawait:
+      - /usr/include/kwin
+
+archlinux:
+  scripts:
+    # pacman's post_install does not run on upgrade.
+    postupgrade: packaging/scripts/postinstall.sh
+
+contents:
+  - src: ${STAGE}/usr
+    dst: /usr
+    type: tree
+  - src: ${STAGE}/etc/xdg/autostart/kosmic-firstrun.desktop
+    dst: /etc/xdg/autostart/kosmic-firstrun.desktop
+    type: config
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/doc/kosmic/copyright
+    file_info: {mode: 0644}
+  - src: packaging/arch/kosmic-rebuild.hook
+    dst: /usr/share/libalpm/hooks/kosmic-rebuild.hook
+    packager: archlinux
+    file_info: {mode: 0644}

@@ -19,8 +19,7 @@ target_compile_definitions(kosmic-stated PRIVATE KOSMIC_VERSION="${PROJECT_VERSI
 
 install(TARGETS kosmic-stated RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-# Full path: a user unit has no reliable PATH. install.sh overrides the unit dir per user, since
-# systemd does not read ~/.local/lib/systemd/user.
+# Full path: a user unit has no reliable PATH.
 set(KOSMIC_STATED_EXE "${CMAKE_INSTALL_FULL_BINDIR}/kosmic-stated")
 set(KOSMIC_SYSTEMD_USER_UNIT_DIR "${CMAKE_INSTALL_PREFIX}/lib/systemd/user"
     CACHE PATH "Where the kosmic-stated user unit is installed")

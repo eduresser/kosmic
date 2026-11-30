@@ -1,53 +1,29 @@
 #!/usr/bin/env bash
-# Installs KOSMIC for the current user, without root.
+#   kosmic-setup              enable KOSMIC for this user
+#   kosmic-setup --uninstall  take this user's configuration back out
 #
-#   ./install.sh              install into ~/.local, enable what was installed
-#   ./install.sh --no-cpp     skip the three compiled components
-#   ./install.sh --uninstall  take it all back out
-#   ./install.sh --rebuild    rebuild the KWin plugins if KWin changed under them (run by systemd)
-#
-# On NixOS nothing is compiled here: the three compiled parts come from the flake's package, and
-# this script only does the per-user half (enable, shortcuts, panel widget) once that is installed.
-#
-# Per-user by design. Everything it writes lands under $HOME, which is also where the
-# configuration belongs: ~/.config/kwinrc is read after any /etc/xdg copy, so a system-wide
-# install writing there would be overridden by this one anyway. Packaging for a distribution is
-# CMakeLists.txt's job -- it has INSTALL_PACKAGES, the three BUILD_* options and a prefix.
-#
-# The compiled half is optional and is skipped with a message when KWin's development headers are
-# missing. The KWin script, the two effects and the applet never need them. Its three components
-# are built separately, so one that cannot be built -- or, for kosmic-outline, one the running KWin
-# is too old for -- costs only itself.
+# The package owns the files; this writes the per-user half a package cannot reach: kwinrc,
+# kglobalshortcutsrc, the launcher shortcuts, kosmic-stated and the panel widget.
 set -euo pipefail
 
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WANT_CPP=1
+BIN="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+SRC="$BIN/../share/kosmic"
 ACTION=install
 
 for arg in "$@"; do
   case "$arg" in
-    --no-cpp)    WANT_CPP=0 ;;
     --uninstall) ACTION=uninstall ;;
-    --rebuild)   ACTION=rebuild ;;
-    -h|--help)   sed -n '6,21p' "$0"; exit 0 ;;
+    -h|--help)   sed -n '2,3p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
 
-# NixOS has no shared /usr to install into: the compiled half must come from the flake's package.
-NIXOS=0
-if [ -e /etc/NIXOS ] || grep -qx 'ID=nixos' /etc/os-release 2>/dev/null; then
-  NIXOS=1
-  WANT_NIX_PKG="$WANT_CPP"
-  WANT_CPP=0
+# As root it would configure root's session, never the intended one.
+if [ "$(id -u)" = 0 ]; then
+  echo "kosmic-setup configures one user's session; run it as that user, not as root" >&2
+  exit 1
 fi
 
-PREFIX="$HOME/.local"
-UNIT_DIR="$HOME/.config/systemd/user"
-ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
-
-STATE="$SRC/.kosmic-install-state"
-BUILD="$SRC/build"
 CHORD_INI="$SRC/install.d/chordhold.ini"
 SILENCED="$SRC/install.d/silenced.txt"
 CLAIMED="$SRC/install.d/claimed.txt"
@@ -55,7 +31,7 @@ OWN="$SRC/install.d/own.txt"
 ASSIGN="$SRC/install.d/assign.txt"
 COMMANDS="$SRC/install.d/commands.txt"
 CONFLICTING_TXT="$SRC/install.d/conflicting.txt"
-OPEN_BIN="$PREFIX/bin/kosmic-open"
+OPEN_BIN="$BIN/kosmic-open"
 APP_DIR="$HOME/.local/share/applications"
 UNBOUND_LOG="$HOME/.local/state/kosmic-unbound"
 ASSIGNED_LOG="$HOME/.local/state/kosmic-assigned"
@@ -69,13 +45,9 @@ need() {
     echo "missing: $1 -- this needs a Plasma 6 session's own tools" >&2; exit 1; }
 }
 
-# kpackagetool6 registers the package with Plasma, as the KDE Store does, rather than just copying.
-PKGS=(
-  "KWin/Script:$SRC/src/comp/script:kosmic-tiling"
-  "KWin/Effect:$SRC/src/comp/effect:kosmic-tiling-anim"
-  "KWin/Effect:$SRC/src/comp/focusdim:kosmic-focusdim"
-  "Plasma/Applet:$SRC/src/applet:io.github.eduresser.kosmic-tiling"
-)
+for f in "$CHORD_INI" "$SILENCED" "$CONFLICTING_TXT"; do
+  [ -f "$f" ] || { echo "missing $f -- the package is incomplete" >&2; exit 1; }
+done
 
 # A file rather than an array because the NixOS module reads it too.
 CONFLICTING=()
@@ -87,8 +59,6 @@ done < "$CONFLICTING_TXT"
   echo "no entries in $CONFLICTING_TXT -- KDE's colliding defaults would be left bound" >&2
   exit 1
 }
-
-kwin_version() { kwin_wayland --version 2>/dev/null | head -1 || echo unknown; }
 
 # busctl, not qdbus: the Debian family ships it as `qdbus6`, so the bare name is missing on Neon.
 reconfigure_kwin() {
@@ -102,86 +72,6 @@ reconfigure_kwin() {
   done
   warn "could not reach KWin to reconfigure -- the changes land at the next login"
   return 1
-}
-
-# Named, not run: installing needs root and a per-distro package manager, and KPackage cannot
-# declare distribution dependencies, so a missing one just fails to load.
-DEPS_ARCH="pacman -S base-devel cmake extra-cmake-modules vulkan-headers kwin qt6-base kconfig"
-DEPS_FEDORA="dnf install gcc-c++ make cmake extra-cmake-modules kwin-devel qt6-qtbase-devel kf6-kconfig-devel libepoxy-devel libdrm-devel wayland-devel"
-DEPS_SUSE="zypper install gcc-c++ make cmake kf6-extra-cmake-modules kwin6-devel qt6-base-devel qt6-declarative-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kwindowsystem-devel libxkbcommon-devel"
-DEPS_DEBIAN="apt install build-essential pkgconf cmake extra-cmake-modules kwin-dev qt6-base-dev libkf6config-dev libxkbcommon-dev libdrm-dev"
-DEPS_NEON="apt install build-essential pkgconf cmake extra-cmake-modules kwin-dev qt6-base-dev kf6-kconfig-dev"
-
-build_deps_cmd() {
-  local id="" like=""
-  if [ -r /etc/os-release ]; then
-    # shellcheck disable=SC1091
-    id="$(. /etc/os-release 2>/dev/null && printf '%s' "${ID:-}")"
-    like="$(. /etc/os-release 2>/dev/null && printf '%s' "${ID_LIKE:-}")"
-  fi
-  case " $id $like " in
-    *" arch "*|*" cachyos "*|*" manjaro "*) echo "$DEPS_ARCH" ;;
-    *" fedora "*|*" rhel "*)                echo "$DEPS_FEDORA" ;;
-    *" opensuse "*|*" suse "*)              echo "$DEPS_SUSE" ;;
-    *" neon "*)                             echo "$DEPS_NEON" ;;
-    *" debian "*|*" ubuntu "*)              echo "$DEPS_DEBIAN" ;;
-    *) echo "" ;;
-  esac
-}
-
-# Deferred to the last line when a build fails, so it does not scroll away.
-DEPS_REPORT=0
-build_deps_hint() { DEPS_REPORT=1; }
-
-print_deps_report() {
-  [ "$DEPS_REPORT" = 1 ] || return 0
-  if [ "${#BUILD_MISSING[@]}" -gt 0 ]; then
-    warn "missing to build the compiled components:"
-    for t in "${BUILD_MISSING[@]}"; do warn "  - $t"; done
-  fi
-  local cmd; cmd="$(build_deps_cmd)"
-  warn "KOSMIC needs cmake and KWin's development headers for stated, chordhold, outline and swipe."
-  warn "Installing them needs root, which this script does not take. On this machine:"
-  if [ -n "$cmd" ]; then
-    warn ""
-    warn "  sudo $cmd"
-    warn ""
-  else
-    warn "  Arch/CachyOS/BigLinux  $DEPS_ARCH"
-    warn "  Fedora                 $DEPS_FEDORA"
-    warn "  openSUSE               $DEPS_SUSE"
-    warn "  Debian/Ubuntu          $DEPS_DEBIAN"
-    warn "  KDE Neon               $DEPS_NEON"
-  fi
-}
-
-# The plugin dir is read from cmake's install manifest (lib vs lib/<triplet> differs by distro).
-# A $HOME prefix is not on Qt's plugin path, so without QT_PLUGIN_PATH KWin silently never loads it.
-PLUGIN_ROOT=""
-ENV_D="$HOME/.config/environment.d/10-kosmic.conf"
-
-plugin_dir_from_manifest() {
-  local m="$1/install_manifest.txt" line
-  [ -f "$m" ] || { warn "cmake wrote no install manifest -- cannot place the plugins"; return 1; }
-  line="$(grep -m1 -E '/kwin/plugins/.*\.so$' "$m" 2>/dev/null || true)"
-  [ -n "$line" ] || { warn "no KWin plugin in the install manifest"; return 1; }
-  # .../qt6/plugins/kwin/plugins/kosmic-chordhold.so -> .../qt6/plugins
-  PLUGIN_ROOT="${line%/kwin/plugins/*}"
-  say "plugins installed under $PLUGIN_ROOT"
-}
-
-# A file of its own so the uninstall can remove exactly this.
-write_plugin_path() {
-  [ -n "$PLUGIN_ROOT" ] || return 1
-  mkdir -p "$(dirname "$ENV_D")"
-  printf 'QT_PLUGIN_PATH=%s${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}\n' "$PLUGIN_ROOT" > "$ENV_D"
-  say "wrote $ENV_D so KWin looks in $PLUGIN_ROOT"
-}
-
-# A built but unseen plugin is the same dead key as an unconfigured one.
-chordhold_loaded() {
-  busctl --user get-property org.kde.KWin /Plugins org.kde.KWin.Plugins LoadedPlugins 2>/dev/null \
-    | grep "kosmic-chordhold" >/dev/null
 }
 
 # `--delete` as $2 removes each key instead, so the uninstall takes out exactly what was written.
@@ -508,8 +398,7 @@ assign_native() {
 install_commands() {
   local id name arg chord comp key
   [ -f "$COMMANDS" ] || return 0
-  mkdir -p "$PREFIX/bin" "$APP_DIR"
-  install -m 755 "$SRC/install.d/kosmic-open" "$OPEN_BIN"
+  mkdir -p "$APP_DIR"
   while IFS=$'\t' read -r id name arg; do
     case "$id" in ""|"#"*) continue ;; esac
     cat > "$APP_DIR/kosmic-$id.desktop" <<EOF
@@ -555,7 +444,6 @@ unassign_native() {
         "kosmic-$id.desktop" _launch >/dev/null 2>&1 || true
       rm -f "$APP_DIR/kosmic-$id.desktop"
     done < "$COMMANDS"
-    rm -f "$OPEN_BIN"
     command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
   fi
   # KWin never removes a script's Kosmic* entries from [kwin]; left behind they share chords with KDE.
@@ -673,177 +561,12 @@ remove_widget() {
       }" >/dev/null || true
 }
 
-# Major and minor of the running KWin as one number (6.3.6 -> 603), empty when it cannot be read.
-kwin_minor() {
-  local v; v="$(kwin_version | grep -Eo '[0-9]+\.[0-9]+' | head -1)"
-  [ -n "$v" ] || return 0
-  printf '%d%02d' "${v%%.*}" "${v#*.}"
-}
-
-# The running KWin has the old plugin mapped. Unlinked rather than written over, it keeps its copy
-# until it exits, and the new file gets an inode of its own.
-unlink_plugin() {
-  find "$PREFIX/lib" "$PREFIX/lib64" -type f -name "kosmic-$1.so" -delete 2>/dev/null || true
-}
-
-# build_component NAME: log at $BUILD/NAME.log, outside the build dir so a retry keeps it.
-build_component() {
-  local name="$1" dir="$BUILD/$1" log="$BUILD/$1.log"
-  local stated=OFF chord=OFF outline=OFF swipe=OFF
-  case "$name" in
-    stated)    stated=ON ;;
-    chordhold) chord=ON ;;
-    outline)   outline=ON ;;
-    swipe)     swipe=ON ;;
-  esac
-  rm -rf "$dir"
-  cmake -S "$SRC" -B "$dir" \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-        -DKOSMIC_SYSTEMD_USER_UNIT_DIR="$UNIT_DIR" \
-        -DINSTALL_PACKAGES=OFF \
-        -DBUILD_STATED="$stated" -DBUILD_CHORDHOLD="$chord" -DBUILD_OUTLINE="$outline" \
-        -DBUILD_SWIPE="$swipe" \
-        >"$log" 2>&1 \
-    && cmake --build "$dir" --parallel >>"$log" 2>&1 \
-    && { [ "$name" = stated ] || unlink_plugin "$name"; } \
-    && cmake --install "$dir" >>"$log" 2>&1
-}
-
-# KWin refuses a plugin whose stamp is not its own, so headers not yet updated mean a refused plugin.
-kwin_header_version() {
-  local d
-  for d in ${KOSMIC_KWIN_INCLUDE:-} /usr/include /usr/local/include "$PREFIX/include"; do
-    [ -f "$d/kwin/config-kwin.h" ] || continue
-    sed -n 's/^#define KWIN_PLUGIN_VERSION_STRING "\(.*\)"/\1/p' "$d/kwin/config-kwin.h" | head -1
-    return 0
-  done
-}
-
-# KWin and its headers update at different moments, so wait for the package manager and for both to agree.
-package_manager_busy() {
-  pgrep -x 'zypper|apt|apt-get|dpkg|pacman|dnf|dnf5|yum|rpm' >/dev/null 2>&1
-}
-
-update_settled() {
-  local hdr
-  package_manager_busy && return 1
-  hdr="$(kwin_header_version)"
-  [ -z "$hdr" ] || [ "$hdr" = "$(kwin_version | grep -Eo '[0-9]+(\.[0-9]+)+' | head -1)" ]
-}
-
-notify() {
-  busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
-    org.freedesktop.Notifications Notify 'susssasa{sv}i' \
-    KOSMIC 0 kosmic-tiling-symbolic "$1" "$2" 0 0 -1 >/dev/null 2>&1 || true
-}
-
-# Path unit: KWin's binary was replaced. Session start: an update happened while logged out.
-REBUILD_UNITS=(kosmic-rebuild.path kosmic-rebuild.service)
-
-write_rebuild_units() {
-  local dir="$1" kwin
-  kwin="$(readlink -f "$(command -v kwin_wayland 2>/dev/null)" 2>/dev/null)"
-  [ -n "$kwin" ] || return 1
-  mkdir -p "$dir"
-  cat > "$dir/kosmic-rebuild.service" <<UNIT
-[Unit]
-Description=KOSMIC: rebuild the KWin plugins for the installed KWin
-After=graphical-session.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/env bash "$SRC/install.sh" --rebuild
-Nice=10
-
-[Install]
-WantedBy=graphical-session.target
-UNIT
-  cat > "$dir/kosmic-rebuild.path" <<UNIT
-[Unit]
-Description=KOSMIC: watch KWin for an update
-
-[Path]
-PathChanged=$kwin
-Unit=kosmic-rebuild.service
-
-[Install]
-WantedBy=graphical-session.target
-UNIT
-}
-
-# Only the plugins, and silent when KWin is unchanged.
-rebuild_plugins() {
-  local was now c tries=0 built=() failed=()
-  [ "$NIXOS" = 0 ] || return 0
-  was="$(sed -n 's/^kwin=//p' "$STATE" 2>/dev/null)"
-  [ -n "$was" ] || return 0
-  [ "$was" != "$(kwin_version)" ] || return 0
-
-  until update_settled; do
-    tries=$((tries + 1))
-    if [ "$tries" -gt 360 ]; then
-      warn "KWin is $(kwin_version) but its headers say $(kwin_header_version) -- not rebuilding"
-      notify "KOSMIC plugins not rebuilt" \
-        "KWin's development headers do not match KWin $(kwin_version). Update them, then run $SRC/install.sh."
-      return 1
-    fi
-    sleep 10
-  done
-  now="$(kwin_version)"
-  [ "$was" != "$now" ] || return 0
-
-  preflight
-  if [ "${#BUILD_MISSING[@]}" -gt 0 ]; then
-    print_deps_report
-    notify "KOSMIC plugins not rebuilt" "Build dependencies are missing. Run $SRC/install.sh to see which."
-    return 1
-  fi
-
-  say "KWin changed from $was to $now -- rebuilding the plugins"
-  BUILD="$SRC/build-rebuild"
-  rm -rf "$BUILD"
-  mkdir -p "$BUILD"
-  for c in chordhold outline swipe; do
-    [ -n "$(find "$PREFIX/lib" "$PREFIX/lib64" -type f -name "kosmic-$c.so" 2>/dev/null)" ] || continue
-    if build_component "$c"; then
-      built+=("kosmic-$c"); say "rebuilt kosmic-$c"
-    else
-      failed+=("kosmic-$c"); warn "could not rebuild kosmic-$c -- see $BUILD/$c.log"
-    fi
-  done
-
-  if [ "${#failed[@]}" -gt 0 ]; then
-    notify "KOSMIC plugins not rebuilt" "${failed[*]} failed to build for $now. Logs in $BUILD."
-    return 1
-  fi
-  printf 'kwin=%s\n' "$now" > "$STATE"
-  [ "${#built[@]}" -eq 0 ] \
-    || notify "KOSMIC rebuilt for $now" "Log out and back in to load ${built[*]}."
-}
 
 if [ "$ACTION" = uninstall ]; then
-  need kpackagetool6
   need kwriteconfig6
   need kreadconfig6
-  for spec in "${PKGS[@]}"; do
-    IFS=: read -r type _ id <<<"$spec"
-    kpackagetool6 --type "$type" --remove "$id" 2>/dev/null \
-      && say "removed $id" || warn "$id was not installed"
-  done
   remove_widget
-  systemctl --user disable --now kosmic-stated "${REBUILD_UNITS[@]}" 2>/dev/null || true
-  for u in "${REBUILD_UNITS[@]}"; do rm -f "$UNIT_DIR/$u"; done
-  rm -rf "$SRC/build-rebuild"
-  rm -f "$UNIT_DIR/kosmic-stated.service" "$PREFIX/bin/kosmic-stated"
-  # Read from the manifest: the plugin dir differs between distributions.
-  find "$PREFIX/lib" -type f \
-    \( -name kosmic-chordhold.so -o -name kosmic-outline.so -o -name kosmic-swipe.so \) -delete 2>/dev/null || true
-  rm -f "$ENV_D"
-  rmdir "$(dirname "$ENV_D")" 2>/dev/null || true
-  for i in kosmic-tiling-symbolic kosmic-tiling-on-symbolic kosmic-tiling-off-symbolic; do
-    rm -f "$ICON_DIR/$i.svg"
-  done
+  systemctl --user disable --now kosmic-stated 2>/dev/null || true
   for k in kosmic-tilingEnabled kosmic-tiling-animEnabled kosmic-focusdimEnabled \
            kosmic-chordholdEnabled kosmic-outlineEnabled kosmic-swipeEnabled; do
     kwriteconfig6 --file kwinrc --group Plugins --key "$k" --delete 2>/dev/null || true
@@ -857,11 +580,11 @@ if [ "$ACTION" = uninstall ]; then
   apply_silenced delete || true
   unassign_native
 
-  # Only entries still holding what the install wrote; anything else is the user's choice.
+  # Only entries still holding what the setup wrote; anything else is the user's choice.
   for spec in "${CONFLICTING[@]}"; do
     IFS=: read -r component key label dflt <<<"$spec"
     current="$(kreadconfig6 --file kglobalshortcutsrc --group "$component" --key "$key" 2>/dev/null || true)"
-    # The active field is what the install set, and the only field it is safe to judge by: the
+    # The active field is what the setup set, and the only field it is safe to judge by: the
     # other two are the component's and may have been rewritten by kglobalaccel since.
     if [ -n "$current" ] && [ "${current%%,*}" = none ]; then
       kwriteconfig6 --file kglobalshortcutsrc --group "$component" --key "$key" --delete \
@@ -883,246 +606,65 @@ if [ "$ACTION" = uninstall ]; then
   fi
 
   reconfigure_kwin || true
-  rm -f "$STATE"
   say "uninstalled"
+  say "the files belong to the package: remove it with the package manager"
   exit 0
 fi
 
-# KWin's plugin API has no binary compatibility: after a KWin update old plugins silently fail to load.
-if [ -f "$STATE" ] && [ "$ACTION" = install ]; then
-  was="$(sed -n 's/^kwin=//p' "$STATE")"
-  now="$(kwin_version)"
-  if [ -n "$was" ] && [ "$was" != "$now" ]; then
-    warn "KWin changed since the last install:"
-    warn "  built against  $was"
-    warn "  running now    $now"
-    warn "rebuilding the plugins, which is what this run is for"
+# Versions before the packages installed under $HOME, and that copy shadows the package's
+# (~/.local/share, QT_PLUGIN_PATH, user units).
+remove_old_install() {
+  local found=() p env_d="$HOME/.config/environment.d/10-kosmic.conf" units="$HOME/.config/systemd/user"
+  for p in "$HOME/.local/share/kwin/scripts/kosmic-tiling" \
+           "$HOME/.local/share/kwin/effects/kosmic-tiling-anim" \
+           "$HOME/.local/share/kwin/effects/kosmic-focusdim" \
+           "$HOME/.local/share/plasma/plasmoids/$WIDGET_ID" \
+           "$HOME/.local/bin/kosmic-stated" "$HOME/.local/bin/kosmic-open" "$env_d" \
+           "$units/kosmic-stated.service" "$units/kosmic-rebuild.service" "$units/kosmic-rebuild.path" \
+           "$HOME"/.local/share/icons/hicolor/scalable/apps/kosmic-tiling*.svg \
+           $(find "$HOME/.local/lib" "$HOME/.local/lib64" -type f -name 'kosmic-*.so' 2>/dev/null); do
+    [ -e "$p" ] && found+=("$p")
+  done
+  [ "${#found[@]}" -gt 0 ] || return 0
+  local had_env=0
+  [ -e "$env_d" ] && had_env=1
+  systemctl --user disable --now kosmic-stated kosmic-rebuild.path kosmic-rebuild.service 2>/dev/null || true
+  rm -rf "${found[@]}"
+  rmdir "$(dirname "$env_d")" 2>/dev/null || true
+  systemctl --user daemon-reload 2>/dev/null || true
+  say "removed ${#found[@]} file(s) an older ./install.sh had put under $HOME; the package's copy is used now"
+  if [ "$had_env" = 1 ]; then
+    warn "QT_PLUGIN_PATH from that install stays in this session until you log out"
   fi
-fi
+}
 
-# All missing dependencies are found before writing and reported together. Build deps are probed
-# through cmake's find_package, since install locations differ per distro.
-BUILD_MISSING=()
 RUNTIME_MISSING=()
-
-# probe_cmake BODY: output kept in PROBE_OUT; a Qt failing on Vulkan names the package only there.
-PROBE_OUT=""
-probe_cmake() {
-  local d rc
-  d="$(mktemp -d)" || return 1
-  printf 'cmake_minimum_required(VERSION 3.20)\nproject(probe LANGUAGES CXX)\n%s\n' "$1" >"$d/CMakeLists.txt"
-  PROBE_OUT="$(cmake -S "$d" -B "$d/b" 2>&1)"; rc=$?
-  rm -rf "$d"
-  return $rc
-}
-
-runtime_deps_cmd() {
-  local id="" like=""
-  if [ -r /etc/os-release ]; then
-    # shellcheck disable=SC1091
-    id="$(. /etc/os-release 2>/dev/null && printf '%s' "${ID:-}")"
-    like="$(. /etc/os-release 2>/dev/null && printf '%s' "${ID_LIKE:-}")"
-  fi
-  case " $id $like " in
-    *" arch "*|*" cachyos "*|*" manjaro "*) echo "pacman -S kpackage kconfig systemd" ;;
-    # A bare openSUSE image has no awk; a desktop install does, so this only names the one gap.
-    *" opensuse "*|*" suse "*) echo "zypper install gawk" ;;
-    *) echo "" ;;
-  esac
-}
-
-preflight() {
-  local t cmd
-  for t in kpackagetool6 kwriteconfig6 kreadconfig6 busctl awk; do
-    command -v "$t" >/dev/null 2>&1 || RUNTIME_MISSING+=("$t")
-  done
-  if [ "${#RUNTIME_MISSING[@]}" -gt 0 ]; then
-    warn "missing tools: ${RUNTIME_MISSING[*]} -- a Plasma 6 session and the base system ship them"
-    cmd="$(runtime_deps_cmd)"
-    [ -z "$cmd" ] || warn "  sudo $cmd"
-  fi
-
-  [ "$WANT_CPP" = 1 ] || return 0
-
-  command -v cmake >/dev/null 2>&1 || BUILD_MISSING+=("cmake")
-  command -v make >/dev/null 2>&1 || command -v ninja >/dev/null 2>&1 || BUILD_MISSING+=("make")
-  command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 \
-    || command -v clang++ >/dev/null 2>&1 || BUILD_MISSING+=("a C++ compiler")
-
-  # The probes need cmake and a compiler to mean anything; without them they would all fail for
-  # that one reason and name packages that are not the cause.
-  if [ "${#BUILD_MISSING[@]}" -eq 0 ]; then
-    local ecm=1 qt=1
-    if ! probe_cmake 'find_package(ECM REQUIRED NO_MODULE)'; then
-      BUILD_MISSING+=("extra-cmake-modules"); ecm=0
-    fi
-    if ! probe_cmake 'find_package(Qt6 CONFIG REQUIRED COMPONENTS Core DBus Gui Widgets)'; then
-      qt=0
-      case "$PROBE_OUT" in
-        *Vulkan*) BUILD_MISSING+=("Vulkan headers (Qt's cmake files ask for them)") ;;
-        *)        BUILD_MISSING+=("Qt 6 development files") ;;
-      esac
-    fi
-    # KWin's config pulls in ECM and Qt, so asking it before those are there would report them
-    # as KWin's absence.
-    if [ "$ecm" = 1 ] && [ "$qt" = 1 ]; then
-      if ! probe_cmake 'find_package(ECM REQUIRED NO_MODULE)
-set(CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
-find_package(Qt6 CONFIG REQUIRED COMPONENTS Core DBus Widgets)
-find_package(KF6 REQUIRED COMPONENTS Config)
-find_package(KWin REQUIRED COMPONENTS kwin)'; then
-        BUILD_MISSING+=("KWin and KDE Frameworks development files")
-      fi
-    fi
-  fi
-
-  [ "${#BUILD_MISSING[@]}" -eq 0 ] || DEPS_REPORT=1
-}
-if [ "$ACTION" = rebuild ]; then
-  if rebuild_plugins; then exit 0; else exit 1; fi
-fi
-
-preflight
-if [ "${#RUNTIME_MISSING[@]}" -gt 0 ] && [ "$ACTION" = install ]; then
-  exit 1
-fi
-# Nothing is written until the build dependencies are here.
-if [ "${#BUILD_MISSING[@]}" -gt 0 ] && [ "$ACTION" = install ]; then
-  print_deps_report
-  warn "Nothing was installed. Run this script again after that, or pass --no-cpp to install without the compiled half."
-  exit 1
-fi
-
-need kpackagetool6
-need kwriteconfig6
-need kreadconfig6
-
-# Regenerating when Node is present catches a keybindings.json edit never run through gen.mjs.
-if command -v node >/dev/null 2>&1; then
-  node "$SRC/tools/gen.mjs" >/dev/null
-else
-  for f in "$SRC/src/comp/script/contents/code/keymap.mjs" \
-           "$SRC/src/comp/script/contents/config/main.xml" \
-           "$CHORD_INI" "$SILENCED"; do
-    [ -f "$f" ] || { echo "missing generated file $f and no node to write it" >&2; exit 1; }
-  done
-fi
-
-# --install before --upgrade: `--show` sees system-wide copies, and `--upgrade` then fails removing
-# one it does not own; `--install` is prefix-local.
-for spec in "${PKGS[@]}"; do
-  IFS=: read -r type path id <<<"$spec"
-  if kpackagetool6 --type "$type" --install "$path" >/dev/null 2>&1; then
-    say "installed $id"
-  elif kpackagetool6 --type "$type" --upgrade "$path" >/dev/null 2>&1; then
-    say "upgraded $id"
-  else
-    echo "could not install or upgrade $id" >&2
-    kpackagetool6 --type "$type" --install "$path" >&2 || true
-    exit 1
-  fi
+for t in kwriteconfig6 kreadconfig6 busctl awk; do
+  command -v "$t" >/dev/null 2>&1 || RUNTIME_MISSING+=("$t")
 done
+if [ "${#RUNTIME_MISSING[@]}" -gt 0 ]; then
+  warn "missing tools: ${RUNTIME_MISSING[*]} -- a Plasma 6 session and the base system ship them"
+  exit 1
+fi
 
-# The plasmoid dir is not on the icon search path; without this the widget is a blank square.
-mkdir -p "$ICON_DIR"
-install -m 644 "$SRC"/src/applet/contents/icons/kosmic-tiling*.svg "$ICON_DIR/"
-command -v gtk-update-icon-cache >/dev/null 2>&1 \
-  && gtk-update-icon-cache -qtf "$(dirname "$(dirname "$(dirname "$ICON_DIR")")")" 2>/dev/null || true
-say "installed 3 icons into $ICON_DIR"
+remove_old_install
 
-# Built one at a time so one failing component does not take the others down.
+system_plugin() {
+  local f
+  for f in /usr/lib/qt6/plugins/kwin/plugins/"$1".so /usr/lib64/qt6/plugins/kwin/plugins/"$1".so \
+           /usr/lib/*/qt6/plugins/kwin/plugins/"$1".so; do
+    [ -e "$f" ] && return 0
+  done
+  return 1
+}
 HAVE_STATED=0
 HAVE_CHORDHOLD=0
 HAVE_OUTLINE=0
 HAVE_SWIPE=0
-
-if [ "$WANT_CPP" = 1 ]; then
-  if [ "${#BUILD_MISSING[@]}" -gt 0 ]; then
-    # Reported at the end, with the command. Building anyway would only repeat it as a cmake error.
-    warn "skipping kosmic-stated, chordhold, outline and swipe until the build dependencies are installed (listed at the end)"
-  else
-    say "building the compiled components"
-    rm -rf "$BUILD"
-    mkdir -p "$BUILD"
-    hint_shown=0
-
-    if build_component stated; then
-      HAVE_STATED=1
-      say "built and installed kosmic-stated"
-    else
-      warn "could not build kosmic-stated -- see $BUILD/stated.log; the applet's tiling switch will stay disabled"
-    fi
-
-    if build_component chordhold; then
-      HAVE_CHORDHOLD=1
-      say "built and installed kosmic-chordhold"
-      plugin_dir_from_manifest "$BUILD/chordhold" || true
-    else
-      warn "could not build kosmic-chordhold -- see $BUILD/chordhold.log"
-      warn "Meta+X and Meta+R stay toggles instead of holds."
-      if grep -q 'a11ykeyboardmonitor.h' "$BUILD/chordhold.log" 2>/dev/null; then
-        warn "KWin's development headers before 6.5 ship a keyboard_input.h that includes"
-        warn "a11ykeyboardmonitor.h and do not install that header. It has to be taken from a"
-        warn "KWin 6.4 source tree and put on CXXFLAGS=-I<dir>; the README shows how."
-      fi
-      build_deps_hint
-      hint_shown=1
-    fi
-
-    # OutlinedBorderItem exists from KWin 6.5.0; a KWin whose version cannot be read is tried anyway.
-    kwin_min="$(kwin_minor)"
-    if [ -n "$kwin_min" ] && [ "$kwin_min" -lt 605 ]; then
-      say "skipping kosmic-outline: it needs KWin 6.5 or later, this is $(kwin_version)"
-    elif build_component outline; then
-      HAVE_OUTLINE=1
-      say "built and installed kosmic-outline"
-      [ -n "$PLUGIN_ROOT" ] || plugin_dir_from_manifest "$BUILD/outline" || true
-    else
-      warn "could not build kosmic-outline -- see $BUILD/outline.log"
-      [ "$hint_shown" = 1 ] || { build_deps_hint; hint_shown=1; }
-    fi
-
-    if build_component swipe; then
-      HAVE_SWIPE=1
-      say "built and installed kosmic-swipe"
-      [ -n "$PLUGIN_ROOT" ] || plugin_dir_from_manifest "$BUILD/swipe" || true
-    else
-      warn "could not build kosmic-swipe -- see $BUILD/swipe.log"
-      warn "the touchpad's swipe stops at the first and last workspace instead of making a new one."
-      [ "$hint_shown" = 1 ] || build_deps_hint
-    fi
-  fi
-fi
-
-# The flake's package may be in the system, Home Manager or `nix profile` profile.
-if [ "$NIXOS" = 1 ] && [ "${WANT_NIX_PKG:-0}" = 1 ]; then
-  for root in /run/current-system/sw "/etc/profiles/per-user/$USER" "$HOME/.nix-profile"; do
-    [ -x "$root/bin/kosmic-stated" ] && HAVE_STATED=1
-    [ -e "$root/lib/qt-6/plugins/kwin/plugins/kosmic-chordhold.so" ] && HAVE_CHORDHOLD=1
-    [ -e "$root/lib/qt-6/plugins/kwin/plugins/kosmic-outline.so" ] && HAVE_OUTLINE=1
-    [ -e "$root/lib/qt-6/plugins/kwin/plugins/kosmic-swipe.so" ] && HAVE_SWIPE=1
-  done
-  if [ "$HAVE_STATED" = 1 ] || [ "$HAVE_CHORDHOLD" = 1 ] || [ "$HAVE_OUTLINE" = 1 ] || [ "$HAVE_SWIPE" = 1 ]; then
-    say "found KOSMIC's compiled components in the NixOS profile"
-  else
-    warn "this is NixOS, where the compiled components come from the flake. The module does all"
-    warn "of this declaratively and is the better answer here -- what this script writes, a"
-    warn "rebuild overwrites. Add it to the system configuration and rebuild:"
-    warn ""
-    warn "  inputs.kosmic.url = \"github:eduresser/kosmic\";"
-    warn "  inputs.kosmic.inputs.nixpkgs.follows = \"nixpkgs\";   # the plugins must match your KWin"
-    warn ""
-    warn "  imports = [ inputs.kosmic.nixosModules.default ];"
-    warn "  programs.kosmic.enable = true;"
-    warn ""
-    warn "To keep using this script instead, take the package alone:"
-    warn ""
-    warn "  environment.systemPackages = [ inputs.kosmic.packages.\${pkgs.stdenv.hostPlatform.system}.default ];"
-    warn "  systemd.packages           = [ inputs.kosmic.packages.\${pkgs.stdenv.hostPlatform.system}.default ];"
-    warn ""
-    warn "Everything that does not need them is installed below."
-  fi
-fi
+command -v kosmic-stated >/dev/null 2>&1 && HAVE_STATED=1
+system_plugin kosmic-chordhold && HAVE_CHORDHOLD=1
+system_plugin kosmic-outline && HAVE_OUTLINE=1
+system_plugin kosmic-swipe && HAVE_SWIPE=1
 
 say "enabling"
 set_plugin() { kwriteconfig6 --file kwinrc --group Plugins --key "$1" "$2"; }
@@ -1143,18 +685,9 @@ if [ "$HAVE_CHORDHOLD" = 1 ]; then
   case "${chords:-0}" in
     ''|*[!0-9]*) chords=0 ;;
   esac
-  # A .so outside KWin's search path never answers, and Meta+X would be dead.
-  if [ -n "$PLUGIN_ROOT" ] && [ ! -e "$PLUGIN_ROOT/kwin/plugins/kosmic-chordhold.so" ]; then
-    warn "kosmic-chordhold.so is not under $PLUGIN_ROOT -- leaving the mode keys as toggles"
-  elif [ "$chords" -gt 0 ] && apply_ini "$CHORD_INI"; then
+  if [ "$chords" -gt 0 ] && apply_ini "$CHORD_INI"; then
     CHORDHOLD_ON=1
     say "configured kosmic-chordhold with $chords chord(s)"
-    write_plugin_path || true
-    if ! chordhold_loaded; then
-      warn "KWin has not loaded kosmic-chordhold yet -- it looks for plugins on QT_PLUGIN_PATH,"
-      warn "which the file just written only reaches at the next login. Until then Meta+X and"
-      warn "Meta+R do nothing: the plugin owns them and is not running."
-    fi
   else
     warn "no chords declared in $CHORD_INI -- leaving the mode keys as toggles"
   fi
@@ -1166,8 +699,6 @@ else
   set_plugin kosmic-chordholdEnabled false
   set_script ChordHold false
 fi
-# Every built plugin needs the path; the chordhold branch writes it only when configured.
-if { [ "$HAVE_OUTLINE" = 1 ] || [ "$HAVE_SWIPE" = 1 ]; } && [ -n "$PLUGIN_ROOT" ]; then write_plugin_path || true; fi
 if [ "$HAVE_OUTLINE" = 1 ]; then set_plugin kosmic-outlineEnabled true
 else set_plugin kosmic-outlineEnabled false; fi
 if [ "$HAVE_SWIPE" = 1 ]; then set_plugin kosmic-swipeEnabled true
@@ -1221,20 +752,6 @@ fi
 
 reconfigure_kwin || true
 
-# Lets the next run detect a KWin update, which needs a rebuild.
-if [ "$HAVE_CHORDHOLD" = 1 ] || [ "$HAVE_OUTLINE" = 1 ] || [ "$HAVE_SWIPE" = 1 ]; then
-  printf 'kwin=%s\n' "$(kwin_version)" > "$STATE"
-  if [ "$NIXOS" = 0 ] && write_rebuild_units "$UNIT_DIR"; then
-    systemctl --user daemon-reload 2>/dev/null || true
-    systemctl --user enable kosmic-rebuild.service 2>/dev/null || true
-    systemctl --user enable --now kosmic-rebuild.path 2>/dev/null \
-      && say "the plugins rebuild themselves when KWin is updated" \
-      || warn "could not start kosmic-rebuild.path -- rerun this script after each KWin update"
-  fi
-elif [ -f "$STATE" ]; then
-  rm -f "$STATE"
-fi
-
 WIDGET_NOTE='right-click the panel, Add Widgets, "KOSMIC Tiling"'
 if add_widget; then WIDGET_NOTE="on the panel"; fi
 
@@ -1243,7 +760,8 @@ cat <<EOF
 KOSMIC is installed.
 
   Panel widget              $WIDGET_NOTE
-  Log out and back in       the script registers its shortcuts a few seconds after KWin starts
+  Log out and back in       some features start only with a new session; from here:
+                            busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout
   Shortcuts                 System Settings, Shortcuts, search "KOSMIC"
 
 EOF
@@ -1255,5 +773,7 @@ if [ "$HAVE_STATED" != 1 ] || [ "$HAVE_CHORDHOLD" != 1 ] || [ "$HAVE_OUTLINE" !=
   [ "$HAVE_SWIPE" = 1 ]     || echo "  kosmic-swipe       the touchpad's swipe stops at the first and last workspace"
   [ "$HAVE_STATED" = 1 ]    || echo "  kosmic-stated      the applet's tiling switch stays disabled"
   echo
+  echo "They are built on this machine, and the build failed for this KWin. The reason is in"
+  echo "/var/log/kosmic-rebuild.log; sudo kosmic-rebuild --force builds them again."
+  echo
 fi
-print_deps_report

@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/include/kwin/config-kwin.h
+
+[Action]
+Description = Rebuilding KOSMIC's KWin plugins for the installed KWin...
+When = PostTransaction
+Exec = /usr/bin/kosmic-rebuild
