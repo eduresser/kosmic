@@ -138,7 +138,7 @@ for (const [name, c] of Object.entries(settings.components)) {
 }
 
 const MARKER = /settings\.json:\s*([A-Za-z0-9-]+)\.([A-Za-z0-9_]+)/g;
-const SKIP = new Set([".git", "build", "node_modules", "LICENSES", ".github"]);
+const SKIP = new Set([".git", "build", "dist", "node_modules", "LICENSES", ".github"]);
 
 function textFilesUnder(dir) {
   const out = [];
