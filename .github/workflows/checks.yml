@@ -3,9 +3,8 @@
 name: checks
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
