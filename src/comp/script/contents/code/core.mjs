@@ -329,6 +329,75 @@ export function unmapInternal(root, n) {
     return survivor;
 }
 
+// Where a lone leaf sat, so a window back from minimize lands there (remap_minimized). `parent` when
+// its group outlives the removal, `sibling` when the group dissolves around it. Read before unmapping.
+export function slotOf(n) {
+    const parent = n.parent;
+    if (!parent || !isGroup(parent.data)) return null;
+    const index = indexIn(parent, n);
+    const memo = {
+        parent: null, sibling: null, siblingRef: null,
+        orientation: parent.data.orientation, index, sizes: parent.data.sizes.slice(),
+    };
+    if (parent.children.length > 2) {
+        memo.parent = parent;
+    } else {
+        const s = parent.children[1 - index];
+        if (!s) return null;
+        memo.sibling = s;
+        const m = preOrder(s).find((x) => isMapped(x.data));
+        memo.siblingRef = m ? m.data.ref : null;
+    }
+    return memo;
+}
+
+function inTree(root, n) {
+    let top = n;
+    while (top && top.parent) top = top.parent;
+    return !!root && top === root;
+}
+
+function rescaled(sizes, total) {
+    const sum = sizes.reduce((a, b) => a + b, 0);
+    if (!(sum > 0) || sizes.length === 0) return null;
+    const out = sizes.map((s) => roundI32((s / sum) * total));
+    out[out.length - 1] += total - out.reduce((a, b) => a + b, 0);
+    return out;
+}
+
+function setSizes(d, sizes) {
+    d.sizes.length = 0;
+    for (const s of sizes) d.sizes.push(s);
+}
+
+// The new root, or null when the slot is gone and the window should be mapped as a new one.
+export function restoreToSlot(root, incoming, memo) {
+    if (!root || !memo) return null;
+
+    const p = memo.parent;
+    if (p && isGroup(p.data) && p.children.length > 0 && inTree(root, p)) {
+        const count = p.children.length;
+        const sizes = p.data.orientation === memo.orientation && memo.sizes.length === count + 1 && memo.index <= count
+            ? rescaled(memo.sizes, lengthOf(p.data.orientation, p.data.geo))
+            : null;
+        const idx = Math.min(memo.index, count);
+        if (sizes) setSizes(p.data, sizes);
+        else addWindow(p.data, idx);
+        insertChild(p, incoming, idx);
+        return root;
+    }
+
+    let s = memo.sibling && inTree(root, memo.sibling) ? memo.sibling : null;
+    if (!s && memo.siblingRef) s = findMapped(root, memo.siblingRef);
+    if (!s) return null;
+    const g = newGroupAround(s, incoming, memo.orientation);
+    if (memo.index === 0) makeNthSibling(incoming, 0);
+    g.data.geo = copyGeo(s.data.geo);
+    const len = lengthOf(memo.orientation, g.data.geo);
+    setSizes(g.data, (memo.sizes.length === 2 && rescaled(memo.sizes, len)) || [idiv(len, 2), len - idiv(len, 2)]);
+    return g.parent ? root : g;
+}
+
 // ResizeEdge stays a bitflag: resize :2514 tests it with `intersects` against the TOP_LEFT pair.
 export const EDGE_TOP = 1, EDGE_BOTTOM = 2, EDGE_LEFT = 4, EDGE_RIGHT = 8;
 export const EDGE_TOP_LEFT = EDGE_TOP | EDGE_LEFT;

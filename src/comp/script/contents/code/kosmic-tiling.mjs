@@ -11,7 +11,7 @@ const spaces = new Map();
 const windowOf = new Map();
 const homeOf = new Map();
 const connected = new Set();
-const lastSibling = new Map();
+const slotMemory = new Map();
 
 const minimums = new Map();
 const lastSeen = new Map();
@@ -1727,7 +1727,7 @@ function connectWindow(w) {
     }
     w.minimizedChanged.connect(() => batched(() => {
         if (w.minimized) {
-            if (attached(w)) { rememberSibling(w); untile(w); }
+            if (attached(w)) { rememberSlot(w); untile(w); }
         } else if (shouldTile(w) && !attached(w)) {
             restoreSlot(w);
         }
@@ -1852,7 +1852,7 @@ function onRemoved(w) {
     connected.delete(ref);
     minimums.delete(ref);
     overflowSince.delete(ref);
-    lastSibling.delete(ref);
+    slotMemory.delete(ref);
     borderSaved.delete(ref);
     if (cur === w) cur = null;
     if (prev === w) prev = null;
@@ -1861,27 +1861,31 @@ function onRemoved(w) {
     collectWorkspaces(w);
 }
 
-function rememberSibling(w) {
+function rememberSlot(w) {
     const ref = refOf(w);
     const n = nodeFor(ref);
-    if (!n || !n.parent) { lastSibling.delete(ref); return; }
-    const sibs = n.parent.children.filter((c) => c !== n);
-    for (const s of sibs) {
-        const m = C.preOrder(s).find((x) => C.isMapped(x.data));
-        if (m) { lastSibling.set(ref, m.data.ref); return; }
-    }
-    lastSibling.delete(ref);
+    // A stack member leaves its node in place; it comes back like a new window.
+    const memo = n && n.data.windows.length === 1 ? C.slotOf(n) : null;
+    if (!memo) { slotMemory.delete(ref); return; }
+    memo.key = homeOf.get(ref);
+    slotMemory.set(ref, memo);
 }
 function restoreSlot(w) {
     const ref = refOf(w);
-    const sib = lastSibling.get(ref);
-    lastSibling.delete(ref);
-    const m = sib ? winOf(sib) : null;
-    if (m && m !== w && attached(m) && !m.minimized && keyOf(m) === keyOf(w)) {
-        prev = cur; cur = m;      // mapWindow splits the focused node, and that is the one we want
-        mapWindow(w, null);
-        cur = prev; prev = null;
-        return;
+    const memo = slotMemory.get(ref);
+    slotMemory.delete(ref);
+    const key = keyOf(w);
+    const sp = memo && memo.key === key ? spaces.get(key) : null;
+    if (sp && sp.tilingEnabled && sp.tiling) {
+        windowOf.set(ref, w);
+        for (const k of unmapRef(ref)) layout(k);
+        const root = C.restoreToSlot(sp.tiling, C.node(C.newMapped(ref)), memo);
+        if (root) {
+            sp.tiling = root;
+            homeOf.set(ref, key);
+            layout(key);
+            return;
+        }
     }
     mapWindow(w, null);
 }
